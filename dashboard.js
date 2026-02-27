@@ -24,6 +24,7 @@ var Dashboard = (function () {
   var activeInsight = 'trajectory';
   var activeDashTab = 'table';
   var hideTradeIn = false;
+  var buyersSortAsc = false;
 
   var ADMIN_URL_BASE = 'https://admin.sidelineswap.com/admin/users/';
   function adminUrl(id) { return ADMIN_URL_BASE + id; }
@@ -556,6 +557,11 @@ var Dashboard = (function () {
     }
   }
 
+  function toggleBuyersSort() {
+    buyersSortAsc = !buyersSortAsc;
+    renderInsight('buyers');
+  }
+
   // ══════════════════════════════════════════════
   // CHART
   // ══════════════════════════════════════════════
@@ -801,18 +807,47 @@ var Dashboard = (function () {
 
     } else if (name === 'buyers') {
       var buyerList = all.filter(function (s) { return s.n >= 10; })
-        .sort(function (a, b) { return b.ret - a.ret; }).slice(0, 20);
+        .sort(function (a, b) {
+          var aN = 1 - a.ret, bN = 1 - b.ret;
+          return buyersSortAsc ? aN - bN : bN - aN;
+        });
 
-      el.innerHTML = '<p class="ins-desc">Share of transactions from returning buyers (prior purchase on record). Min 10 transactions.</p>' +
-        '<div class="ins-grid">' +
-        buyerList.map(function (s) {
-          var col = s.ret > 0.8 ? 'var(--green)' : s.ret > 0.65 ? 'var(--accent)' : 'var(--accent2)';
-          var reach = s.states >= 30 ? 'National' : s.states >= 15 ? 'Regional' : 'Local';
-          return insCard(s, (s.ret * 100).toFixed(0) + '% repeat', col,
-            barRow(s.ret * 100, 100, col) +
-            statsRow3(['Buyer States', s.states + ' (' + reach + ')'], ['AOV', fmtMoney(s.aov)], ['Top Category', fmtCat(s.top_cat)]));
-        }).join('') +
+      var sortArrow = buyersSortAsc ? '\u25B2' : '\u25BC';
+
+      function mixRow(s, idx) {
+        var isTradeIn = !!s.trade_in;
+        var sellerStyle = isTradeIn ? ' style="color:#02C874"' : '';
+        var tradeInEmoji = isTradeIn ? ' <span class="trade-in-badge">\u267B\uFE0F</span>' : '';
+        var newW = Math.round((1 - s.ret) * 100);
+        var retW = 100 - newW;
+        return '<div class="mix-row">' +
+          '<span class="mix-rank">' + (idx + 1) + '</span>' +
+          '<a href="' + adminUrl(s.sid) + '" target="_blank" class="mix-seller"' + sellerStyle + '>' + s.sid + tradeInEmoji + '</a>' +
+          '<span class="mix-state">' + escapeHtml(s.state) + '</span>' +
+          '<div class="thermo-bar">' +
+            (newW > 0 ? '<div class="thermo-new" style="width:' + newW + '%"></div>' : '') +
+            (retW > 0 ? '<div class="thermo-ret" style="width:' + retW + '%"></div>' : '') +
+          '</div>' +
+          '<span class="mix-pct">' + newW + '%</span>' +
+          '</div>';
+      }
+
+      var out = '<div class="mix-header">' +
+        '<p class="ins-desc">New vs returning buyer mix per seller. Min 10 transactions.</p>' +
+        '<div class="mix-legend">' +
+          '<span class="mix-legend-item"><span class="mix-legend-dot" style="background:var(--green)"></span>New</span>' +
+          '<span class="mix-legend-item"><span class="mix-legend-dot" style="background:var(--accent2)"></span>Returning</span>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mix-table">' +
+        '<div class="mix-header-row">' +
+          '<span>#</span><span>Seller</span><span>State</span>' +
+          '<span class="mix-h-bar">New \u25C0\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25B6 Returning</span>' +
+          '<span class="mix-h-pct" onclick="Dashboard.toggleBuyersSort()">New % ' + sortArrow + '</span>' +
         '</div>';
+      buyerList.forEach(function (s, i) { out += mixRow(s, i); });
+      out += '</div>';
+      el.innerHTML = out;
 
     } else if (name === 'consistency') {
       var consList = all.filter(function (s) { return s.active_wks >= 5; })
@@ -884,9 +919,13 @@ var Dashboard = (function () {
           '</div>';
       }
 
-      function subTable(title, list, color) {
-        var out = '<div class="sub-group"><div class="sub-title" style="color:' + color + '">' +
+      function subTable(title, list, color, collapsed) {
+        var cls = 'sub-group' + (collapsed ? ' collapsed' : '');
+        var out = '<div class="' + cls + '">' +
+          '<div class="sub-title" style="color:' + color + '" onclick="this.parentElement.classList.toggle(\'collapsed\')">' +
+          '<span class="sub-chevron">\u25B6</span> ' +
           title + ' <span class="sub-count">(' + list.length + ')</span></div>';
+        out += '<div class="sub-body">';
         if (!list.length) {
           out += '<p class="ins-desc">No sellers in this tier.</p>';
         } else {
@@ -897,14 +936,14 @@ var Dashboard = (function () {
           list.forEach(function (s, i) { out += subRow(s, i); });
           out += '</div>';
         }
-        out += '</div>';
+        out += '</div></div>';
         return out;
       }
 
       el.innerHTML = '<p class="ins-desc">Sellers grouped by subscription tier, ranked by total GMV.</p>' +
-        subTable('Pro Plus', proPlus, '#e8c84a') +
-        subTable('Pro', proOnly, '#4a8fe8') +
-        subTable('No Subscription', noSub, '#6b7280');
+        subTable('Pro Plus', proPlus, '#e8c84a', true) +
+        subTable('Pro', proOnly, '#4a8fe8', true) +
+        subTable('No Subscription', noSub, '#6b7280', false);
     }
   }
 
@@ -963,7 +1002,8 @@ var Dashboard = (function () {
     applyMapSettings: applyMapSettings,
     resetMapSettings: resetMapSettings,
     switchInsight: switchInsight,
-    toggleTradeIn: toggleTradeIn
+    toggleTradeIn: toggleTradeIn,
+    toggleBuyersSort: toggleBuyersSort
   };
 })();
 

@@ -1112,6 +1112,23 @@ td:first-child { text-align: left; }
   font-size: 18px;
   letter-spacing: 2px;
   margin-bottom: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sub-chevron {
+  display: inline-block;
+  transition: transform .2s;
+  font-size: 10px;
+  margin-right: 4px;
+}
+
+.sub-group:not(.collapsed) .sub-chevron {
+  transform: rotate(90deg);
+}
+
+.sub-group.collapsed .sub-body {
+  display: none;
 }
 
 .sub-count {
@@ -1188,6 +1205,131 @@ td:first-child { text-align: left; }
 .sub-txns {
   color: var(--muted);
   text-align: right;
+}
+
+/* ─── New/Returning Mix Tab ─── */
+.mix-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.mix-header .ins-desc {
+  margin-bottom: 0;
+}
+
+.mix-legend {
+  display: flex;
+  gap: 16px;
+}
+
+.mix-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mix-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.mix-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mix-header-row,
+.mix-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 60px 3fr 65px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+}
+
+.mix-header-row {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.mix-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: border-color .2s;
+}
+
+.mix-row:hover {
+  border-color: #3a4060;
+}
+
+.mix-rank {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.mix-seller {
+  color: var(--accent2);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.mix-seller:hover {
+  color: var(--accent);
+}
+
+.mix-state {
+  color: var(--muted);
+}
+
+.mix-pct {
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+}
+
+.mix-h-bar {
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+
+.mix-h-pct {
+  text-align: right;
+  cursor: pointer;
+  transition: color .15s;
+}
+
+.mix-h-pct:hover {
+  color: var(--accent);
+}
+
+.thermo-bar {
+  display: flex;
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.thermo-new {
+  background: rgba(74, 232, 154, 0.55);
+}
+
+.thermo-ret {
+  background: rgba(74, 143, 232, 0.35);
 }
 
 /* ─── Password Gate ─── */
