@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SidelineSwap — Seller Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ═══ Header ═══ -->
+<div class="header">
+  <div class="header-left">
+    <div class="logo" id="header-logo">SidelineSwap</div>
+    <div class="subtitle" id="header-subtitle">Seller Dashboard</div>
+  </div>
+  <div class="stat-pills" id="header-pills">
+    <div class="pill">Sellers: <span id="total-sellers">0</span></div>
+    <div class="pill">Total GMV: <span id="total-gmv">—</span></div>
+    <div class="pill">States: <span id="total-states">—</span></div>
+  </div>
+</div>
+
+<!-- ═══ Sport Tabs ═══ -->
+<div class="sport-tabs" id="sport-tabs">
+  <!-- Populated dynamically -->
+  <button class="sport-tab-add" id="btn-add-sport" title="Import new sport">+</button>
+</div>
+
+<!-- ═══ Dashboard Tabs (per-sport) ═══ -->
+<div class="tabs" id="dashboard-tabs" style="display:none;">
+  <button class="tab active" data-tab="table">Weekly GMV Table</button>
+  <button class="tab" data-tab="map">Seller Map</button>
+  <button class="tab" data-tab="chart">GMV Trends</button>
+  <button class="tab" data-tab="trending">Seller Insights</button>
+</div>
+
+<!-- ═══ Content Area ═══ -->
+<div class="content" id="main-content">
+
+  <!-- Empty State (shown when no sports imported) -->
+  <div class="panel active" id="panel-empty">
+    <div class="empty-state">
+      <div class="empty-state-icon">&#9917;</div>
+      <div class="empty-state-title">No Sports Imported</div>
+      <div class="empty-state-text">
+        Click the + tab above to import your first sport.
+        You'll need a Weekly GMV CSV and a Swaps CSV.
+      </div>
+      <button class="btn btn-primary" id="btn-empty-import">Import Sport Data</button>
+    </div>
+  </div>
+
+  <!-- TABLE PANEL -->
+  <div class="panel" id="panel-table">
+    <div class="section-title">Week-by-Week GMV</div>
+    <div class="table-controls">
+      <input class="search-box" id="table-search" placeholder="Search seller ID or state..." oninput="Dashboard.filterTable()">
+      <div class="table-info" id="table-info"></div>
+    </div>
+    <div class="table-wrap">
+      <table id="gmv-table">
+        <thead id="table-head"></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- MAP PANEL -->
+  <div class="panel" id="panel-map">
+    <div class="section-title">Seller Locations</div>
+    <div class="map-settings" id="map-settings">
+      <label>Center Lat:</label>
+      <input type="number" id="map-center-lat" step="0.1">
+      <label>Lng:</label>
+      <input type="number" id="map-center-lng" step="0.1">
+      <label>Zoom:</label>
+      <input type="number" id="map-zoom" min="1" max="18" step="1">
+      <button class="btn btn-secondary" onclick="Dashboard.applyMapSettings()">Apply</button>
+      <button class="btn btn-secondary" onclick="Dashboard.resetMapSettings()">Reset</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:12px;">
+      Scroll or pinch to zoom &middot; Click pin to freeze panel &middot; Click &times; to dismiss
+    </p>
+    <div id="map-container">
+      <div id="leaflet-map"></div>
+      <div class="map-tooltip" id="map-tooltip">
+        <div class="tt-header">
+          <span class="tt-title" id="tt-title-text"></span>
+          <button class="tt-close" id="tt-close" onclick="Dashboard.unpinTooltip()">&times;</button>
+        </div>
+        <div id="tt-body"></div>
+      </div>
+      <div class="map-legend">
+        <div class="legend-row"><span class="legend-dot" style="background:#e8c84a22;border-color:#e8c84a;"></span>Rank #1–3</div>
+        <div class="legend-row"><span class="legend-dot" style="background:#4a8fe822;border-color:#4a8fe8;"></span>Rank #4–10</div>
+        <div class="legend-row"><span class="legend-dot" style="background:#4ae89a22;border-color:#4ae89a;"></span>Rank #11+</div>
+        <div class="legend-row" style="margin-top:6px;border-top:1px solid #252a3a;padding-top:6px;font-size:10px;">● Size = Total GMV</div>
+      </div>
+      <div class="map-zoom-hint">scroll to zoom &middot; drag to pan</div>
+    </div>
+  </div>
+
+  <!-- CHART PANEL -->
+  <div class="panel" id="panel-chart">
+    <div class="section-title">Individual Seller GMV Trends</div>
+    <div class="chart-controls">
+      <div class="state-filter-wrap" id="state-filters"></div>
+    </div>
+    <p class="chart-subtitle" id="chart-subtitle-text" style="margin-bottom:12px;"></p>
+    <div class="chart-wrap">
+      <canvas id="gmv-chart"></canvas>
+    </div>
+  </div>
+
+  <!-- INSIGHTS PANEL -->
+  <div class="panel" id="panel-trending">
+    <div class="section-title">Seller Insights</div>
+    <div class="insights-tabs" id="insights-tabs">
+      <button class="ins-tab active" data-insight="trajectory">Trajectory</button>
+      <button class="ins-tab" data-insight="aov">AOV Leaders</button>
+      <button class="ins-tab" data-insight="buyers">Buyer Quality</button>
+      <button class="ins-tab" data-insight="consistency">Consistency</button>
+      <button class="ins-tab" data-insight="specialists">Specialists</button>
+    </div>
+    <div id="insights-content"></div>
+  </div>
+</div>
+
+<!-- ═══ Importer Overlay ═══ -->
+<div class="importer-overlay" id="importer-overlay">
+  <div class="importer-panel">
+    <div class="importer-title">Import Sport Data</div>
+    <div class="importer-subtitle">Drag &amp; drop or browse for your CSV files</div>
+
+    <div class="import-field">
+      <label>Sport Name</label>
+      <input class="import-sport-name" id="import-sport-name"
+             placeholder="e.g. Baseball, Hockey, Golf...">
+    </div>
+
+    <div class="import-field">
+      <label>Weekly GMV CSV</label>
+      <div class="drop-zone" id="drop-gmv">
+        <div class="drop-zone-text" id="drop-gmv-text">
+          Drop GMV CSV here or click to browse
+        </div>
+        <input type="file" id="file-gmv" accept=".csv,.txt">
+      </div>
+    </div>
+
+    <div class="import-field">
+      <label>Swaps / Transactions CSV</label>
+      <div class="drop-zone" id="drop-swaps">
+        <div class="drop-zone-text" id="drop-swaps-text">
+          Drop Swaps CSV here or click to browse
+        </div>
+        <input type="file" id="file-swaps" accept=".csv,.txt">
+      </div>
+    </div>
+
+    <div class="import-progress" id="import-progress">
+      <div class="progress-bar-wrap">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+      <div class="progress-text" id="progress-text">Preparing...</div>
+    </div>
+
+    <div class="import-actions">
+      <button class="btn btn-primary" id="btn-import" disabled>Import</button>
+      <button class="btn btn-secondary" id="btn-cancel-import">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Confirm Dialog ═══ -->
+<div class="confirm-overlay" id="confirm-overlay">
+  <div class="confirm-box">
+    <p id="confirm-message">Are you sure?</p>
+    <div class="confirm-actions">
+      <button class="btn btn-primary" id="confirm-yes">Yes</button>
+      <button class="btn btn-secondary" id="confirm-no">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Scripts ═══ -->
+<script src="geocoder.js"></script>
+<script src="insights.js"></script>
+<script src="importer.js"></script>
+<script src="dashboard.js"></script>
+
+</body>
+</html>

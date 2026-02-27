@@ -1,0 +1,894 @@
+/* ═══════════════════════════════════════════════════════════════
+   Dashboard — all rendering logic (table, map, chart, insights)
+   Ported from the single-file HTML template, now multi-sport.
+   ═══════════════════════════════════════════════════════════════ */
+
+var Dashboard = (function () {
+  'use strict';
+
+  // ─── State ───
+  var allSports = [];       // array of sportData objects
+  var activeSportId = null;  // current sport id
+  var activeSport = null;    // current sportData reference
+
+  // Per-sport rendering state (reset on sport switch)
+  var sortCol = 'gmv_rank';
+  var sortDir = 1;
+  var leafletMap = null;
+  var mapMarkers = [];
+  var tooltipPinned = false;
+  var chart = null;
+  var chartBuilt = false;
+  var mapBuilt = false;
+  var trendingBuilt = false;
+  var activeInsight = 'trajectory';
+  var activeDashTab = 'table';
+
+  var ADMIN_URL_BASE = 'https://admin.sidelineswap.com/admin/users/';
+  function adminUrl(id) { return ADMIN_URL_BASE + id; }
+
+  // ─── Helpers ───
+  function fmtMoney(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
+  function fmtCat(c) {
+    return c.replace(/-/g, ' ').split(' ').map(function (w) {
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }).join(' ');
+  }
+
+  function escapeHtml(str) {
+    var div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // ─── Sport icon map ───
+  var SPORT_ICONS = {
+    baseball: '\u26BE',
+    softball: '\u{1F94E}',
+    hockey: '\u{1F3D2}',
+    golf: '\u26F3',
+    lacrosse: '\u{1F94D}',
+    football: '\u{1F3C8}',
+    basketball: '\u{1F3C0}',
+    soccer: '\u26BD',
+    tennis: '\u{1F3BE}',
+    volleyball: '\u{1F3D0}',
+    skiing: '\u26F7',
+    snowboarding: '\u{1F3C2}',
+    default: '\u{1F3C6}'
+  };
+
+  function sportIcon(name) {
+    var key = (name || '').toLowerCase().trim();
+    return SPORT_ICONS[key] || SPORT_ICONS['default'];
+  }
+
+  // ══════════════════════════════════════════════
+  // SPORT TABS & NAVIGATION
+  // ══════════════════════════════════════════════
+
+  function renderSportTabs() {
+    var container = document.getElementById('sport-tabs');
+    var addBtn = document.getElementById('btn-add-sport');
+
+    // Remove existing sport tabs (keep the + button)
+    var existing = container.querySelectorAll('.sport-tab');
+    existing.forEach(function (el) { el.remove(); });
+
+    allSports.forEach(function (sport) {
+      var btn = document.createElement('button');
+      btn.className = 'sport-tab' + (sport.id === activeSportId ? ' active' : '');
+      btn.setAttribute('data-sport', sport.id);
+
+      var imported = sport.importedAt
+        ? new Date(sport.importedAt).toLocaleDateString()
+        : '';
+
+      btn.innerHTML = sportIcon(sport.name) + ' ' + escapeHtml(sport.name) +
+        (imported ? ' <span class="sport-meta">' + imported + '</span>' : '') +
+        ' <span class="sport-delete" title="Delete sport">&times;</span>';
+
+      // Click to switch
+      btn.addEventListener('click', function (e) {
+        if (e.target.classList.contains('sport-delete')) {
+          e.stopPropagation();
+          confirmDeleteSport(sport.id, sport.name);
+          return;
+        }
+        switchSport(sport.id);
+      });
+
+      container.insertBefore(btn, addBtn);
+    });
+  }
+
+  function switchSport(sportId) {
+    if (activeSportId === sportId) return;
+
+    activeSportId = sportId;
+    activeSport = allSports.find(function (s) { return s.id === sportId; }) || null;
+
+    // Persist
+    try { localStorage.setItem('sls-active-sport', sportId); } catch (e) {}
+
+    // Reset rendering state
+    resetRenderState();
+
+    // Update UI
+    renderSportTabs();
+    updateHeader();
+
+    if (activeSport) {
+      showDashboard();
+      switchDashTab(activeDashTab);
+    } else {
+      showEmptyState();
+    }
+  }
+
+  function resetRenderState() {
+    sortCol = 'gmv_rank';
+    sortDir = 1;
+    chartBuilt = false;
+    mapBuilt = false;
+    trendingBuilt = false;
+    activeInsight = 'trajectory';
+
+    // Destroy chart
+    if (chart) { chart.destroy(); chart = null; }
+
+    // Destroy map
+    if (leafletMap) {
+      leafletMap.remove();
+      leafletMap = null;
+    }
+    mapMarkers = [];
+    tooltipPinned = false;
+  }
+
+  function updateHeader() {
+    if (!activeSport) {
+      document.getElementById('header-logo').textContent = 'SidelineSwap';
+      document.getElementById('header-subtitle').textContent = 'Seller Dashboard';
+      document.getElementById('total-sellers').textContent = '0';
+      document.getElementById('total-gmv').textContent = '\u2014';
+      document.getElementById('total-states').textContent = '\u2014';
+      return;
+    }
+
+    var sellers = activeSport.sellers;
+    var totalGMV = sellers.reduce(function (s, r) { return s + (r.total_gmv || 0); }, 0);
+    var statesSet = {};
+    sellers.forEach(function (r) { if (r.ship_from_state) statesSet[r.ship_from_state] = true; });
+    var statesCount = Object.keys(statesSet).length;
+
+    document.getElementById('header-logo').textContent =
+      sportIcon(activeSport.name) + ' ' + activeSport.name + ' Sellers';
+    document.getElementById('header-subtitle').textContent =
+      'SidelineSwap \u00B7 ' + activeSport.numWeeks + '-Week Analysis';
+    document.getElementById('total-sellers').textContent = sellers.length;
+    document.getElementById('total-gmv').textContent = '$' + (totalGMV / 1e6).toFixed(2) + 'M';
+    document.getElementById('total-states').textContent = statesCount;
+  }
+
+  function showDashboard() {
+    document.getElementById('panel-empty').classList.remove('active');
+    document.getElementById('dashboard-tabs').style.display = '';
+    document.getElementById('header-pills').style.display = '';
+  }
+
+  function showEmptyState() {
+    document.getElementById('dashboard-tabs').style.display = 'none';
+    // Hide all panels
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+    document.getElementById('panel-empty').classList.add('active');
+  }
+
+  // ─── Dashboard sub-tabs ───
+  function switchDashTab(name) {
+    activeDashTab = name;
+
+    document.querySelectorAll('#dashboard-tabs .tab').forEach(function (t) {
+      t.classList.toggle('active', t.getAttribute('data-tab') === name);
+    });
+
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+    var panel = document.getElementById('panel-' + name);
+    if (panel) panel.classList.add('active');
+
+    if (!activeSport) return;
+
+    if (name === 'table') {
+      buildTable();
+    } else if (name === 'map') {
+      // Small delay to ensure DOM is visible for Leaflet
+      setTimeout(function () {
+        buildMap();
+        if (leafletMap) leafletMap.invalidateSize();
+      }, 50);
+    } else if (name === 'chart' && !chartBuilt) {
+      buildStateFilters();
+      buildChart('ALL');
+      chartBuilt = true;
+    } else if (name === 'trending' && !trendingBuilt) {
+      buildTrending();
+      trendingBuilt = true;
+    }
+  }
+
+  // ─── Delete sport ───
+  function confirmDeleteSport(sportId, sportName) {
+    var overlay = document.getElementById('confirm-overlay');
+    document.getElementById('confirm-message').textContent =
+      'Delete all data for "' + sportName + '"? This cannot be undone.';
+    overlay.classList.add('visible');
+
+    var yesBtn = document.getElementById('confirm-yes');
+    var noBtn = document.getElementById('confirm-no');
+
+    function cleanup() {
+      overlay.classList.remove('visible');
+      yesBtn.removeEventListener('click', onYes);
+      noBtn.removeEventListener('click', onNo);
+    }
+
+    function onYes() {
+      cleanup();
+      Importer.deleteSport(sportId).then(function () {
+        allSports = allSports.filter(function (s) { return s.id !== sportId; });
+        if (activeSportId === sportId) {
+          activeSportId = null;
+          activeSport = null;
+          resetRenderState();
+          if (allSports.length > 0) {
+            switchSport(allSports[0].id);
+          } else {
+            renderSportTabs();
+            updateHeader();
+            showEmptyState();
+          }
+        } else {
+          renderSportTabs();
+        }
+      });
+    }
+
+    function onNo() { cleanup(); }
+
+    yesBtn.addEventListener('click', onYes);
+    noBtn.addEventListener('click', onNo);
+  }
+
+  // ─── Called by importer on success ───
+  function onSportImported(sportData) {
+    // Replace or add
+    var idx = allSports.findIndex(function (s) { return s.id === sportData.id; });
+    if (idx >= 0) {
+      allSports[idx] = sportData;
+    } else {
+      allSports.push(sportData);
+    }
+    switchSport(sportData.id);
+  }
+
+  // ══════════════════════════════════════════════
+  // TABLE
+  // ══════════════════════════════════════════════
+
+  function buildTable() {
+    if (!activeSport) return;
+    var sellers = activeSport.sellers;
+    var numWeeks = activeSport.numWeeks;
+    var thead = document.getElementById('table-head');
+
+    var th = '<tr>' +
+      '<th onclick="Dashboard.sortTable(\'gmv_rank\')">Rank \u21C5</th>' +
+      '<th onclick="Dashboard.sortTable(\'seller_id\')" style="text-align:left">Seller ID \u21C5</th>' +
+      '<th onclick="Dashboard.sortTable(\'ship_from_state\')" style="text-align:left">State \u21C5</th>' +
+      '<th onclick="Dashboard.sortTable(\'total_gmv\')">Total GMV \u21C5</th>';
+
+    for (var w = 1; w <= numWeeks; w++) {
+      th += '<th onclick="Dashboard.sortTable(\'week_' + w + '\')">W' + w + ' \u21C5</th>';
+    }
+    th += '</tr>';
+    thead.innerHTML = th;
+
+    renderTableRows(sellers);
+  }
+
+  function sortTable(col) {
+    if (sortCol === col) { sortDir *= -1; }
+    else { sortCol = col; sortDir = 1; }
+    var sorted = activeSport.sellers.slice().sort(function (a, b) {
+      var av = a[col], bv = b[col];
+      return typeof av === 'number' ? (av - bv) * sortDir : String(av).localeCompare(String(bv)) * sortDir;
+    });
+    renderTableRows(sorted);
+  }
+
+  function heatClass(val, max) {
+    if (val === 0) return 'week-heat-0';
+    var r = val / max;
+    if (r < 0.05) return 'week-heat-1';
+    if (r < 0.15) return 'week-heat-2';
+    if (r < 0.30) return 'week-heat-3';
+    if (r < 0.60) return 'week-heat-4';
+    return 'week-heat-5';
+  }
+
+  function renderTableRows(data) {
+    if (!activeSport) return;
+    var sellers = activeSport.sellers;
+    var numWeeks = activeSport.numWeeks;
+    var search = (document.getElementById('table-search').value || '').toLowerCase();
+
+    var filtered = data.filter(function (r) {
+      return !search ||
+        String(r.seller_id).includes(search) ||
+        (r.ship_from_state || '').toLowerCase().includes(search);
+    });
+
+    document.getElementById('table-info').textContent = filtered.length + ' of ' + sellers.length + ' sellers';
+
+    var maxByWeek = {};
+    for (var w = 1; w <= numWeeks; w++) {
+      maxByWeek[w] = Math.max.apply(null, sellers.map(function (r) { return r['week_' + w] || 0; }));
+    }
+
+    var tbody = document.getElementById('table-body');
+    tbody.innerHTML = filtered.map(function (r) {
+      var rankBadge = r.gmv_rank <= 3
+        ? '<span class="rank-badge top3">' + r.gmv_rank + '</span>'
+        : '<span class="rank-badge">' + r.gmv_rank + '</span>';
+
+      var weekCells = '';
+      for (var w = 1; w <= numWeeks; w++) {
+        var v = r['week_' + w] || 0;
+        var cls = heatClass(v, maxByWeek[w]);
+        weekCells += '<td class="' + cls + '">' +
+          (v > 0 ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : '\u2014') +
+          '</td>';
+      }
+
+      return '<tr>' +
+        '<td>' + rankBadge + '</td>' +
+        '<td><a class="seller-link" href="' + adminUrl(r.seller_id) + '" target="_blank">' + r.seller_id + '</a></td>' +
+        '<td>' + escapeHtml(r.ship_from_state || '') + '</td>' +
+        '<td class="total-col">$' + (r.total_gmv || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + '</td>' +
+        weekCells +
+        '</tr>';
+    }).join('');
+  }
+
+  function filterTable() {
+    if (!activeSport) return;
+    var sorted = activeSport.sellers.slice().sort(function (a, b) {
+      var av = a[sortCol], bv = b[sortCol];
+      return typeof av === 'number' ? (av - bv) * sortDir : String(av).localeCompare(String(bv)) * sortDir;
+    });
+    renderTableRows(sorted);
+  }
+
+  // ══════════════════════════════════════════════
+  // MAP
+  // ══════════════════════════════════════════════
+
+  function unpinTooltip() {
+    tooltipPinned = false;
+    var tt = document.getElementById('map-tooltip');
+    tt.classList.remove('visible', 'pinned');
+  }
+
+  function showLeafletTooltip(zip, group, containerX, containerY) {
+    var tooltip = document.getElementById('map-tooltip');
+    var container = document.getElementById('map-container');
+    var topSeller = group.slice().sort(function (a, b) { return a.gmv_rank - b.gmv_rank; })[0];
+    var lastWeek = topSeller['week_' + activeSport.numWeeks] || 0;
+
+    var multiInfo = '';
+    if (group.length > 1) {
+      multiInfo = '<div class="tt-row"><span class="tt-label">Sellers here</span><span class="tt-val">' + group.length + '</span></div>';
+      group.slice(0, 6).forEach(function (s) {
+        multiInfo += '<div class="tt-row"><span class="tt-label">#' + s.gmv_rank + '</span>' +
+          '<span class="tt-val"><a class="tt-link" href="' + adminUrl(s.seller_id) + '" target="_blank">' + s.seller_id + '</a></span></div>';
+      });
+    }
+
+    document.getElementById('tt-title-text').textContent = 'ZIP ' + zip + ' \u00B7 ' + (topSeller.ship_from_state || '');
+    document.getElementById('tt-body').innerHTML =
+      '<div class="tt-row"><span class="tt-label">Seller ID</span><span class="tt-val"><a class="tt-link" href="' + adminUrl(topSeller.seller_id) + '" target="_blank">' + topSeller.seller_id + '</a></span></div>' +
+      '<div class="tt-row"><span class="tt-label">GMV Rank</span><span class="tt-val">#' + topSeller.gmv_rank + '</span></div>' +
+      '<div class="tt-row"><span class="tt-label">Total GMV</span><span class="tt-val">$' + (topSeller.total_gmv || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</span></div>' +
+      '<div class="tt-row"><span class="tt-label">Last Wk GMV</span><span class="tt-val">$' + lastWeek.toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</span></div>' +
+      multiInfo;
+
+    var ttW = 230, ttH = 180;
+    var x = Math.min(containerX + 14, container.clientWidth - ttW - 10);
+    var y = Math.min(containerY + 14, container.clientHeight - ttH - 10);
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = y + 'px';
+    tooltip.classList.add('visible');
+  }
+
+  function buildMap() {
+    if (!activeSport) return;
+
+    // If map already exists for this sport, just invalidate
+    if (leafletMap && mapBuilt) {
+      leafletMap.invalidateSize();
+      return;
+    }
+
+    var config = activeSport.mapConfig || { center: [38.5, -96.5], zoom: 4 };
+
+    // Populate settings inputs
+    document.getElementById('map-center-lat').value = config.center[0];
+    document.getElementById('map-center-lng').value = config.center[1];
+    document.getElementById('map-zoom').value = config.zoom;
+
+    leafletMap = L.map('leaflet-map', {
+      center: config.center,
+      zoom: config.zoom,
+      minZoom: 3,
+      maxZoom: 13,
+      zoomControl: true
+    });
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+      subdomains: 'abcd',
+      maxZoom: 19
+    }).addTo(leafletMap);
+
+    var sellers = activeSport.sellers;
+    var zipCoords = activeSport.zipCoords || {};
+
+    // Group sellers by normalized zip/fsa
+    var byZip = {};
+    sellers.forEach(function (s) {
+      var fmt = Geocoder.detectFormat(s.ship_from_zip);
+      if (fmt.type === 'unknown') return;
+      if (!byZip[fmt.code]) byZip[fmt.code] = [];
+      byZip[fmt.code].push(s);
+    });
+
+    var maxGMV = Math.max.apply(null, sellers.map(function (s) { return s.total_gmv || 0; }).concat([1]));
+    var container = document.getElementById('map-container');
+    var tooltip = document.getElementById('map-tooltip');
+
+    Object.keys(byZip).forEach(function (zip) {
+      var group = byZip[zip];
+      var coords = zipCoords[zip];
+      if (!coords) return;
+
+      var topSeller = group.slice().sort(function (a, b) { return a.gmv_rank - b.gmv_rank; })[0];
+      var rankColor = topSeller.gmv_rank <= 3 ? '#e8c84a'
+        : topSeller.gmv_rank <= 10 ? '#4a8fe8'
+        : '#4ae89a';
+
+      var radius = Math.max(8, Math.min(28, Math.sqrt((topSeller.total_gmv || 0) / maxGMV) * 52));
+
+      var circle = L.circleMarker([coords.lat, coords.lng], {
+        radius: radius,
+        color: rankColor,
+        weight: 1.5,
+        opacity: 0.9,
+        fillColor: rankColor,
+        fillOpacity: 0.18
+      }).addTo(leafletMap);
+
+      mapMarkers.push(circle);
+
+      circle.on('mouseover', function (e) {
+        if (tooltipPinned) return;
+        var rect = container.getBoundingClientRect();
+        showLeafletTooltip(zip, group, e.originalEvent.clientX - rect.left, e.originalEvent.clientY - rect.top);
+        this.setStyle({ fillOpacity: 0.35, weight: 2 });
+      });
+
+      circle.on('mouseout', function () {
+        if (!tooltipPinned) tooltip.classList.remove('visible');
+        this.setStyle({ fillOpacity: 0.18, weight: 1.5 });
+      });
+
+      circle.on('click', function (e) {
+        L.DomEvent.stopPropagation(e);
+        tooltipPinned = false;
+        var rect = container.getBoundingClientRect();
+        showLeafletTooltip(zip, group, e.originalEvent.clientX - rect.left, e.originalEvent.clientY - rect.top);
+        tooltipPinned = true;
+        tooltip.classList.add('pinned');
+        this.setStyle({ fillOpacity: 0.4, weight: 2.5, color: rankColor });
+      });
+    });
+
+    leafletMap.on('click', function () { unpinTooltip(); });
+    mapBuilt = true;
+  }
+
+  function applyMapSettings() {
+    if (!leafletMap) return;
+    var lat = parseFloat(document.getElementById('map-center-lat').value);
+    var lng = parseFloat(document.getElementById('map-center-lng').value);
+    var zoom = parseInt(document.getElementById('map-zoom').value, 10);
+    if (!isNaN(lat) && !isNaN(lng) && !isNaN(zoom)) {
+      leafletMap.setView([lat, lng], zoom);
+      // Persist override
+      if (activeSport) {
+        activeSport.mapConfig = { center: [lat, lng], zoom: zoom };
+      }
+    }
+  }
+
+  function resetMapSettings() {
+    if (!activeSport) return;
+    var config = Importer.getMapConfig(activeSport.name);
+    activeSport.mapConfig = config;
+    document.getElementById('map-center-lat').value = config.center[0];
+    document.getElementById('map-center-lng').value = config.center[1];
+    document.getElementById('map-zoom').value = config.zoom;
+    if (leafletMap) leafletMap.setView(config.center, config.zoom);
+  }
+
+  // ══════════════════════════════════════════════
+  // CHART
+  // ══════════════════════════════════════════════
+
+  function sellerColor(idx, total) {
+    var hue = (idx * 360 / Math.max(total, 1)) % 360;
+    return 'hsl(' + hue + ',70%,62%)';
+  }
+
+  function buildChart(filterState) {
+    if (!activeSport) return;
+    var sellers = activeSport.sellers;
+    var numWeeks = activeSport.numWeeks;
+
+    var filtered = filterState === 'ALL'
+      ? sellers.slice(0, 20)
+      : sellers.filter(function (s) { return s.ship_from_state === filterState; });
+
+    var labels = [];
+    for (var i = 1; i <= numWeeks; i++) labels.push('W' + i);
+
+    var datasets = filtered
+      .slice().sort(function (a, b) { return a.gmv_rank - b.gmv_rank; })
+      .map(function (s, idx) {
+        var color = sellerColor(idx, filtered.length);
+        var weekData = [];
+        for (var w = 1; w <= numWeeks; w++) weekData.push(s['week_' + w] || 0);
+        return {
+          label: '#' + s.gmv_rank + ' \u00B7 ' + s.seller_id + ' (' + (s.ship_from_state || '') + ')',
+          data: weekData,
+          borderColor: color,
+          backgroundColor: color.replace('hsl(', 'hsla(').replace(')', ',0.08)'),
+          borderWidth: filterState === 'ALL' ? 1.5 : 2,
+          pointRadius: filterState === 'ALL' ? 2 : 3,
+          pointHoverRadius: 5,
+          tension: 0.4,
+          fill: false
+        };
+      });
+
+    var ctx = document.getElementById('gmv-chart').getContext('2d');
+    if (chart) chart.destroy();
+
+    var subtitle = filterState === 'ALL'
+      ? 'Showing top 20 sellers across all states \u2014 select a state to see all sellers in that state'
+      : filtered.length + ' seller' + (filtered.length !== 1 ? 's' : '') + ' in ' + filterState;
+    document.getElementById('chart-subtitle-text').textContent = subtitle;
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: labels, datasets: datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            display: filtered.length <= 15,
+            labels: {
+              color: '#6b7280',
+              font: { family: "'DM Mono', monospace", size: 10 },
+              boxWidth: 10,
+              padding: 10
+            }
+          },
+          tooltip: {
+            backgroundColor: '#1c2030',
+            borderColor: '#252a3a',
+            borderWidth: 1,
+            titleColor: '#e8c84a',
+            bodyColor: '#e8eaf0',
+            titleFont: { family: "'DM Mono', monospace", size: 11 },
+            bodyFont: { family: "'DM Mono', monospace", size: 10 },
+            maxHeight: 320,
+            callbacks: {
+              label: function (ctx) {
+                var v = ctx.parsed.y;
+                return v > 0 ? ctx.dataset.label + ': $' + v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : null;
+              },
+              filter: function (item) { return item.parsed.y > 0; }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: '#181c28' },
+            ticks: { color: '#6b7280', font: { family: "'DM Mono', monospace", size: 10 } }
+          },
+          y: {
+            grid: { color: '#181c28' },
+            ticks: {
+              color: '#6b7280',
+              font: { family: "'DM Mono', monospace", size: 10 },
+              callback: function (v) { return '$' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v); }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  function buildStateFilters() {
+    if (!activeSport) return;
+    var sellers = activeSport.sellers;
+
+    var statesSet = {};
+    sellers.forEach(function (r) { if (r.ship_from_state) statesSet[r.ship_from_state] = true; });
+    var states = Object.keys(statesSet);
+
+    var wrap = document.getElementById('state-filters');
+    wrap.innerHTML = '';
+
+    var allBtn = document.createElement('button');
+    allBtn.className = 'state-btn all active';
+    allBtn.textContent = 'ALL STATES';
+    allBtn.onclick = function () {
+      wrap.querySelectorAll('.state-btn').forEach(function (b) { b.classList.remove('active'); });
+      allBtn.classList.add('active');
+      buildChart('ALL');
+    };
+    wrap.appendChild(allBtn);
+
+    // Sort states by GMV descending
+    var statesByGMV = states.slice().sort(function (a, b) {
+      var ga = sellers.filter(function (s) { return s.ship_from_state === a; })
+        .reduce(function (sum, r) { return sum + (r.total_gmv || 0); }, 0);
+      var gb = sellers.filter(function (s) { return s.ship_from_state === b; })
+        .reduce(function (sum, r) { return sum + (r.total_gmv || 0); }, 0);
+      return gb - ga;
+    });
+
+    statesByGMV.forEach(function (st) {
+      var btn = document.createElement('button');
+      btn.className = 'state-btn';
+      btn.textContent = st;
+      btn.onclick = function () {
+        wrap.querySelectorAll('.state-btn').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        buildChart(st);
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  // ══════════════════════════════════════════════
+  // INSIGHTS
+  // ══════════════════════════════════════════════
+
+  function sparkSVG(weeks, color) {
+    var max = Math.max.apply(null, weeks.concat([1]));
+    var pts = weeks.map(function (v, i) {
+      return (i * 72 / Math.max(weeks.length - 1, 1)) + ',' + (50 - (v / max) * 46);
+    }).join(' ');
+    var fill = pts + ' 72,50 0,50';
+    var gid = 'sg' + Math.random().toString(36).slice(2);
+    return '<svg viewBox="0 0 72 52" width="100%" height="52" preserveAspectRatio="none">' +
+      '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.3"/>' +
+      '<stop offset="100%" stop-color="' + color + '" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      '<polygon points="' + fill + '" fill="url(#' + gid + ')"/>' +
+      '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+      '</svg>';
+  }
+
+  function insCard(s, badgeText, badgeColor, bodyHTML) {
+    return '<div class="ins-card">' +
+      '<div class="ins-card-header"><div>' +
+      '<div class="ins-seller-id"><a href="' + adminUrl(s.sid) + '" target="_blank">' + s.sid + '</a></div>' +
+      '<div class="ins-meta">Rank #' + s.rank + ' \u00B7 ' + s.state + ' \u00B7 ' + s.n + ' txns</div>' +
+      '</div><div class="ins-badge" style="color:' + badgeColor + ';border-color:' + badgeColor + '">' + badgeText + '</div></div>' +
+      bodyHTML +
+      '</div>';
+  }
+
+  function statsRow3(a, b, c) {
+    function cell(p) {
+      return '<div class="ins-stat"><div class="ins-stat-l">' + p[0] + '</div>' +
+        '<div class="ins-stat-v"' + (p[2] ? ' style="color:' + p[2] + '"' : '') + '>' + (p[1] || '\u2014') + '</div></div>';
+    }
+    return '<div class="ins-stats-row">' + cell(a) + cell(b) + cell(c) + '</div>';
+  }
+
+  function barRow(val, maxVal, color) {
+    var w = Math.min(100, val / maxVal * 100).toFixed(1);
+    return '<div class="ins-bar-wrap"><div class="ins-bar" style="width:' + w + '%;background:' + color + '22;border-right:2px solid ' + color + '"></div></div>';
+  }
+
+  function switchInsight(name) {
+    activeInsight = name;
+    document.querySelectorAll('#insights-tabs .ins-tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-insight') === name);
+    });
+    renderInsight(name);
+  }
+
+  function renderInsight(name) {
+    if (!activeSport) return;
+    var INSIGHTS_DATA = activeSport.insights || {};
+    var all = Object.values(INSIGHTS_DATA);
+    var el = document.getElementById('insights-content');
+
+    if (name === 'trajectory') {
+      var trajList = all.filter(function (s) { return s.n >= 5 && s.active_wks >= 3; })
+        .sort(function (a, b) { return b.traj - a.traj; }).slice(0, 20);
+
+      el.innerHTML = '<p class="ins-desc">Recent weeks avg vs early weeks avg. Above 1.0x = accelerating. Min 5 transactions.</p>' +
+        '<div class="ins-grid">' +
+        trajList.map(function (s) {
+          var pct = ((s.traj - 1) * 100).toFixed(0);
+          var label = (s.traj >= 1 ? '+' : '') + pct + '%';
+          var col = s.traj >= 1.5 ? 'var(--green)' : s.traj >= 0.85 ? 'var(--accent)' : 'var(--red)';
+          return insCard(s, label, col,
+            '<div class="ins-spark">' + sparkSVG(s.weeks, col) + '</div>' +
+            statsRow3(['Early Avg', fmtMoney(s.early)], ['Recent Avg', fmtMoney(s.late), col], ['Swaps GMV', fmtMoney(s.gmv)]));
+        }).join('') +
+        '</div>';
+
+    } else if (name === 'aov') {
+      var aovList = all.filter(function (s) { return s.n >= 10; })
+        .sort(function (a, b) { return b.aov - a.aov; }).slice(0, 20);
+      var sorted = all.filter(function (s) { return s.n >= 5; })
+        .map(function (s) { return s.aov; })
+        .sort(function (a, b) { return a - b; });
+      var med = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : 0;
+
+      el.innerHTML = '<p class="ins-desc">Average transaction value. Cohort median: ' + fmtMoney(med) + '. Min 10 transactions.</p>' +
+        '<div class="ins-grid">' +
+        aovList.map(function (s) {
+          var tier = s.aov > med * 2 ? { l: 'Premium', c: '#e8c84a' } :
+            s.aov > med * 1.2 ? { l: 'Mid-High', c: '#4a8fe8' } :
+            { l: 'Mid', c: '#4ae89a' };
+          var cond = s.new_pct > 0.6 ? 'Mostly New' : s.new_pct > 0.3 ? 'Mixed' : 'Mostly Used';
+          return insCard(s, tier.l, tier.c,
+            barRow(s.aov, 800, tier.c) +
+            '<div style="text-align:right;font-family:DM Mono,monospace;font-size:14px;font-weight:600;color:' + tier.c + ';margin:-4px 0 8px">' + fmtMoney(s.aov) + '</div>' +
+            statsRow3(['Top Category', fmtCat(s.top_cat)], ['Condition', cond], ['Swaps GMV', fmtMoney(s.gmv)]));
+        }).join('') +
+        '</div>';
+
+    } else if (name === 'buyers') {
+      var buyerList = all.filter(function (s) { return s.n >= 10; })
+        .sort(function (a, b) { return b.ret - a.ret; }).slice(0, 20);
+
+      el.innerHTML = '<p class="ins-desc">Share of transactions from returning buyers (prior purchase on record). Min 10 transactions.</p>' +
+        '<div class="ins-grid">' +
+        buyerList.map(function (s) {
+          var col = s.ret > 0.8 ? 'var(--green)' : s.ret > 0.65 ? 'var(--accent)' : 'var(--accent2)';
+          var reach = s.states >= 30 ? 'National' : s.states >= 15 ? 'Regional' : 'Local';
+          return insCard(s, (s.ret * 100).toFixed(0) + '% repeat', col,
+            barRow(s.ret * 100, 100, col) +
+            statsRow3(['Buyer States', s.states + ' (' + reach + ')'], ['AOV', fmtMoney(s.aov)], ['Top Category', fmtCat(s.top_cat)]));
+        }).join('') +
+        '</div>';
+
+    } else if (name === 'consistency') {
+      var consList = all.filter(function (s) { return s.active_wks >= 5; })
+        .sort(function (a, b) { return b.cons - a.cons; }).slice(0, 20);
+
+      el.innerHTML = '<p class="ins-desc">Stability of week-over-week GMV. Score 0\u2013100; low variance = high score. Min 5 active weeks.</p>' +
+        '<div class="ins-grid">' +
+        consList.map(function (s) {
+          var col = s.cons > 0.7 ? 'var(--green)' : s.cons > 0.5 ? 'var(--accent)' : 'var(--accent2)';
+          return insCard(s, (s.cons * 100).toFixed(0) + ' / 100', col,
+            '<div class="ins-spark">' + sparkSVG(s.weeks, col) + '</div>' +
+            statsRow3(['Active Wks', s.active_wks + '/' + activeSport.numWeeks], ['Repeat Rate', (s.ret * 100).toFixed(0) + '%'], ['AOV', fmtMoney(s.aov)]));
+        }).join('') +
+        '</div>';
+
+    } else if (name === 'specialists') {
+      // Use categories detected from the actual swaps data
+      var cats = activeSport.specialistCats || [];
+      var out = '<p class="ins-desc">Sellers where \u226550% of transactions are in one sub-category. Min 10 transactions.</p><div class="specialists-wrap">';
+
+      cats.forEach(function (cat) {
+        var specs = all.filter(function (s) {
+          return s.n >= 10 && (s.cats[cat] || 0) / s.n >= 0.5;
+        }).sort(function (a, b) { return b.gmv - a.gmv; }).slice(0, 8);
+
+        if (!specs.length) return;
+        out += '<div class="spec-group"><div class="spec-cat-title">' + fmtCat(cat) + '</div><div class="spec-list">';
+
+        specs.forEach(function (s) {
+          var pct = Math.round((s.cats[cat] || 0) / s.n * 100);
+          var col = pct > 90 ? '#e8c84a' : '#4a8fe8';
+          out += '<div class="spec-row">' +
+            '<a href="' + adminUrl(s.sid) + '" target="_blank" class="spec-id">' + s.sid + '</a>' +
+            '<span class="spec-meta">#' + s.rank + ' \u00B7 ' + s.state + '</span>' +
+            '<div class="spec-bar-wrap"><div class="spec-bar" style="width:' + pct + '%;background:' + col + '33;border-right:2px solid ' + col + '"></div></div>' +
+            '<span class="spec-pct" style="color:' + col + '">' + pct + '%</span>' +
+            '<span class="spec-aov">' + fmtMoney(s.aov) + ' AOV</span>' +
+            '</div>';
+        });
+
+        out += '</div></div>';
+      });
+
+      out += '</div>';
+      el.innerHTML = out;
+    }
+  }
+
+  function buildTrending() {
+    renderInsight('trajectory');
+  }
+
+  // ══════════════════════════════════════════════
+  // INITIALIZATION
+  // ══════════════════════════════════════════════
+
+  function init() {
+    // Wire dashboard sub-tabs
+    document.querySelectorAll('#dashboard-tabs .tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        switchDashTab(tab.getAttribute('data-tab'));
+      });
+    });
+
+    // Wire insight sub-tabs
+    document.querySelectorAll('#insights-tabs .ins-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        switchInsight(tab.getAttribute('data-insight'));
+      });
+    });
+
+    // Initialize importer UI
+    Importer.init();
+
+    // Load all sports from IndexedDB
+    Importer.loadAllSports().then(function (sports) {
+      allSports = sports;
+      renderSportTabs();
+
+      // Restore last active sport
+      var lastSport = null;
+      try { lastSport = localStorage.getItem('sls-active-sport'); } catch (e) {}
+
+      if (lastSport && allSports.some(function (s) { return s.id === lastSport; })) {
+        switchSport(lastSport);
+      } else if (allSports.length > 0) {
+        switchSport(allSports[0].id);
+      } else {
+        showEmptyState();
+      }
+    });
+  }
+
+  // ─── Public API ───
+  return {
+    init: init,
+    onSportImported: onSportImported,
+    sortTable: sortTable,
+    filterTable: filterTable,
+    unpinTooltip: unpinTooltip,
+    applyMapSettings: applyMapSettings,
+    resetMapSettings: resetMapSettings,
+    switchInsight: switchInsight
+  };
+})();
+
+// ─── Boot ───
+document.addEventListener('DOMContentLoaded', Dashboard.init);
