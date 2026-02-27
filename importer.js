@@ -46,6 +46,35 @@ var Importer = (function () {
         req.onsuccess = function () { resolve(req.result || []); };
         req.onerror = function () { resolve([]); };
       });
+    }).then(function (sports) {
+      // Check if any saved sports have stale geo coordinates
+      var stale = sports.filter(function (s) {
+        return (s.geoDataVersion || 0) < Geocoder.GEO_DATA_VERSION;
+      });
+      if (stale.length === 0) return sports;
+
+      // Re-resolve coordinates from updated CSV for stale sports
+      return Geocoder.loadBundledData().then(function () {
+        var refreshPromises = stale.map(function (sport) {
+          var zips = sport.sellers.map(function (s) { return s.ship_from_zip; });
+          return Geocoder.resolveBatch(zips).then(function (geoResults) {
+            var zipCoords = {};
+            sport.sellers.forEach(function (s) {
+              var fmt = Geocoder.detectFormat(s.ship_from_zip);
+              if (fmt.type !== 'unknown' && geoResults[fmt.code]) {
+                zipCoords[fmt.code] = geoResults[fmt.code];
+              }
+            });
+            sport.zipCoords = zipCoords;
+            sport.geoDataVersion = Geocoder.GEO_DATA_VERSION;
+            return saveSport(sport);
+          });
+        });
+        return Promise.all(refreshPromises).then(function () {
+          console.log('Refreshed coordinates for ' + stale.length + ' sport(s)');
+          return sports;
+        });
+      });
     });
   }
 
@@ -210,6 +239,7 @@ var Importer = (function () {
           specialistCats: specialistCats,
           zipCoords: zipCoords,
           mapConfig: mapConfig,
+          geoDataVersion: Geocoder.GEO_DATA_VERSION,
           importedAt: new Date().toISOString()
         };
 

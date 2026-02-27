@@ -323,6 +323,7 @@ var Geocoder = (function () {
     detectFormat: detectFormat,
     loadBundledData: loadBundledData,
     resolve: resolve,
-    resolveBatch: resolveBatch
+    resolveBatch: resolveBatch,
+    GEO_DATA_VERSION: GEO_DATA_VERSION
   };
 })();
