@@ -23,6 +23,11 @@ var Geocoder = (function () {
   // ─── IndexedDB helpers ───
   var DB_NAME = 'sls-dashboard';
   var GEO_STORE = 'geo-cache';
+  // Bump this version whenever the bundled CSV data changes.
+  // On load, any cached entries from an older version are purged so
+  // corrected coordinates take effect immediately.
+  var GEO_DATA_VERSION = 2;  // v1 = original CSV, v2 = 2024 Census Gazetteer
+  var GEO_VERSION_KEY = 'sls-geo-data-version';
 
   function openDB() {
     return new Promise(function (resolve, reject) {
@@ -38,6 +43,29 @@ var Geocoder = (function () {
       };
       req.onsuccess = function () { resolve(req.result); };
       req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  // Purge all geo-cache entries if the bundled data version has changed
+  function purgeStaleGeoCache() {
+    var stored = localStorage.getItem(GEO_VERSION_KEY);
+    if (Number(stored) === GEO_DATA_VERSION) return Promise.resolve();
+    return openDB().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(GEO_STORE, 'readwrite');
+        tx.objectStore(GEO_STORE).clear();
+        tx.oncomplete = function () {
+          localStorage.setItem(GEO_VERSION_KEY, String(GEO_DATA_VERSION));
+          console.log('Geo cache purged — updated to data version ' + GEO_DATA_VERSION);
+          resolve();
+        };
+        tx.onerror = function () {
+          localStorage.setItem(GEO_VERSION_KEY, String(GEO_DATA_VERSION));
+          resolve();
+        };
+      });
+    }).catch(function () {
+      localStorage.setItem(GEO_VERSION_KEY, String(GEO_DATA_VERSION));
     });
   }
 
@@ -128,7 +156,9 @@ var Geocoder = (function () {
   }
 
   function loadBundledData() {
-    return Promise.all([loadUSZips(), loadCAFsas()]);
+    return purgeStaleGeoCache().then(function () {
+      return Promise.all([loadUSZips(), loadCAFsas()]);
+    });
   }
 
   // ─── Nominatim API (rate-limited) ───
