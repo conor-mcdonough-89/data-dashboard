@@ -88,6 +88,7 @@ var Dashboard = (function () {
 
       btn.innerHTML = sportIcon(sport.name) + ' ' + escapeHtml(sport.name) +
         (imported ? ' <span class="sport-meta">' + imported + '</span>' : '') +
+        ' <span class="sport-export" title="Export snapshot">&#8681;</span>' +
         ' <span class="sport-delete" title="Delete sport">&times;</span>';
 
       // Click to switch
@@ -95,6 +96,11 @@ var Dashboard = (function () {
         if (e.target.classList.contains('sport-delete')) {
           e.stopPropagation();
           confirmDeleteSport(sport.id, sport.name);
+          return;
+        }
+        if (e.target.classList.contains('sport-export')) {
+          e.stopPropagation();
+          Importer.exportSport(sport.id);
           return;
         }
         switchSport(sport.id);

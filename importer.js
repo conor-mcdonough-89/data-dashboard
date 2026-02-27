@@ -251,6 +251,42 @@ var Importer = (function () {
     });
   }
 
+  // ─── JSON export / import ───
+  function exportSport(sportId) {
+    return loadSport(sportId).then(function (sport) {
+      if (!sport) throw new Error('Sport not found: ' + sportId);
+      var json = JSON.stringify(sport, null, 2);
+      var blob = new Blob([json], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = sport.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-dashboard.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  function importFromJSON(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var sport = JSON.parse(reader.result);
+          if (!sport.id || !sport.name || !sport.sellers) {
+            throw new Error('Invalid snapshot — missing required fields');
+          }
+          resolve(sport);
+        } catch (e) { reject(e); }
+      };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsText(file);
+    }).then(function (sport) {
+      return saveSport(sport).then(function () { return sport; });
+    });
+  }
+
   // ─── UI wiring ───
   function init() {
     var overlay = document.getElementById('importer-overlay');
@@ -368,6 +404,51 @@ var Importer = (function () {
         btnImport.disabled = false;
       });
     });
+
+    // ─── Snapshot (JSON) import ───
+    var dropSnapshot = document.getElementById('drop-snapshot');
+    var fileSnapshot = document.getElementById('file-snapshot');
+
+    function handleSnapshot(file) {
+      var progressEl = document.getElementById('import-progress');
+      var progressBar = document.getElementById('progress-bar');
+      var progressText = document.getElementById('progress-text');
+      progressEl.classList.add('visible');
+      progressBar.style.width = '50%';
+      progressBar.style.background = '';
+      progressText.textContent = 'Loading snapshot...';
+
+      importFromJSON(file).then(function (sportData) {
+        progressBar.style.width = '100%';
+        progressText.textContent = 'Snapshot loaded!';
+        setTimeout(function () {
+          closeImporter();
+          Dashboard.onSportImported(sportData);
+        }, 400);
+      }).catch(function (err) {
+        console.error('Snapshot import error:', err);
+        progressText.textContent = 'Error: ' + (err.message || err);
+        progressBar.style.width = '100%';
+        progressBar.style.background = 'var(--red)';
+      });
+    }
+
+    dropSnapshot.addEventListener('click', function () { fileSnapshot.click(); });
+    dropSnapshot.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      dropSnapshot.classList.add('dragover');
+    });
+    dropSnapshot.addEventListener('dragleave', function () {
+      dropSnapshot.classList.remove('dragover');
+    });
+    dropSnapshot.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropSnapshot.classList.remove('dragover');
+      if (e.dataTransfer.files.length > 0) handleSnapshot(e.dataTransfer.files[0]);
+    });
+    fileSnapshot.addEventListener('change', function () {
+      if (fileSnapshot.files.length > 0) handleSnapshot(fileSnapshot.files[0]);
+    });
   }
 
   return {
@@ -376,6 +457,8 @@ var Importer = (function () {
     loadSport: loadSport,
     deleteSport: deleteSport,
     importSport: importSport,
+    exportSport: exportSport,
+    importFromJSON: importFromJSON,
     getMapConfig: function (name) {
       var MAP_CONFIGS = {
         hockey: { center: [47, -95], zoom: 3 },

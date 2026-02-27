@@ -139,6 +139,20 @@ body {
 .sport-tab:hover .sport-delete { display: inline; }
 .sport-tab .sport-delete:hover { color: var(--red); }
 
+.sport-tab .sport-export {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.sport-tab:hover .sport-export { display: inline; }
+.sport-tab .sport-export:hover { color: var(--accent); }
+
 .sport-tab-add {
   padding: 10px 16px;
   cursor: pointer;
@@ -893,6 +907,26 @@ td:first-child { text-align: left; }
   display: flex;
   gap: 12px;
   margin-top: 24px;
+}
+
+.import-divider {
+  display: flex;
+  align-items: center;
+  margin: 20px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.import-divider::before,
+.import-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.import-divider span {
+  padding: 0 12px;
 }
 
 .btn {
