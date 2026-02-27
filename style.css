@@ -1190,6 +1190,74 @@ td:first-child { text-align: left; }
   text-align: right;
 }
 
+/* ─── Password Gate ─── */
+.pw-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 9999;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.pw-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 320px;
+}
+
+.pw-logo {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 36px;
+  color: var(--accent);
+  letter-spacing: 4px;
+}
+
+.pw-subtitle {
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 8px;
+}
+
+.pw-input {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+  font-size: 14px;
+  outline: none;
+  transition: border-color .2s;
+  text-align: center;
+}
+
+.pw-input:focus {
+  border-color: var(--accent);
+}
+
+.pw-input::placeholder {
+  color: var(--muted);
+}
+
+.pw-btn {
+  width: 100%;
+}
+
+.pw-error {
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: var(--red);
+  min-height: 18px;
+}
+
 /* ─── Scrollbar ─── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--surface); }

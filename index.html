@@ -180,6 +180,17 @@
   </div>
 </div>
 
+<!-- ═══ Password Gate ═══ -->
+<div class="pw-overlay" id="pw-overlay">
+  <div class="pw-box">
+    <div class="pw-logo">SidelineSwap</div>
+    <div class="pw-subtitle">Seller Dashboard</div>
+    <input type="password" class="pw-input" id="pw-input" placeholder="Enter password" autocomplete="off">
+    <button class="btn btn-primary pw-btn" id="pw-submit">Enter</button>
+    <div class="pw-error" id="pw-error"></div>
+  </div>
+</div>
+
 <!-- ═══ Confirm Dialog ═══ -->
 <div class="confirm-overlay" id="confirm-overlay">
   <div class="confirm-box">
@@ -196,6 +207,38 @@
 <script src="insights.js"></script>
 <script src="importer.js"></script>
 <script src="dashboard.js"></script>
+
+<script>
+(function () {
+  var PASSWORD = 'sidelineswap';
+  var overlay = document.getElementById('pw-overlay');
+  var input = document.getElementById('pw-input');
+  var btn = document.getElementById('pw-submit');
+  var error = document.getElementById('pw-error');
+
+  if (sessionStorage.getItem('sls-auth') === '1') {
+    overlay.style.display = 'none';
+    return;
+  }
+
+  function attempt() {
+    if (input.value === PASSWORD) {
+      sessionStorage.setItem('sls-auth', '1');
+      overlay.style.display = 'none';
+    } else {
+      error.textContent = 'Incorrect password';
+      input.value = '';
+      input.focus();
+    }
+  }
+
+  btn.addEventListener('click', attempt);
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') attempt();
+  });
+  input.focus();
+})();
+</script>
 
 </body>
 </html>
