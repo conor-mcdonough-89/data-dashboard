@@ -177,7 +177,10 @@ var Insights = (function () {
         weeks: weeks,
         rank: seller.gmv_rank || 0,
         state: seller.ship_from_state || '',
-        total_gmv: gmv
+        total_gmv: gmv,
+        trade_in: !!seller.trade_in_account,
+        pro_seller: !!seller.pro_seller,
+        pro_plus: !!seller.pro_plus_seller
       };
     });
 

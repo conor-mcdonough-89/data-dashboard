@@ -23,6 +23,7 @@ var Dashboard = (function () {
   var trendingBuilt = false;
   var activeInsight = 'trajectory';
   var activeDashTab = 'table';
+  var hideTradeIn = false;
 
   var ADMIN_URL_BASE = 'https://admin.sidelineswap.com/admin/users/';
   function adminUrl(id) { return ADMIN_URL_BASE + id; }
@@ -350,9 +351,13 @@ var Dashboard = (function () {
           '</td>';
       }
 
+      var isTradeIn = !!r.trade_in_account;
+      var sellerClass = 'seller-link' + (isTradeIn ? ' trade-in' : '');
+      var tradeInEmoji = isTradeIn ? ' <span class="trade-in-badge">\u267B\uFE0F</span>' : '';
+
       return '<tr>' +
         '<td>' + rankBadge + '</td>' +
-        '<td><a class="seller-link" href="' + adminUrl(r.seller_id) + '" target="_blank">' + r.seller_id + '</a></td>' +
+        '<td><a class="' + sellerClass + '" href="' + adminUrl(r.seller_id) + '" target="_blank">' + r.seller_id + tradeInEmoji + '</a></td>' +
         '<td>' + escapeHtml(r.ship_from_state || '') + '</td>' +
         '<td class="total-col">$' + (r.total_gmv || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + '</td>' +
         weekCells +
@@ -440,7 +445,47 @@ var Dashboard = (function () {
       maxZoom: 19
     }).addTo(leafletMap);
 
+    addMapMarkers();
+
+    leafletMap.on('click', function () { unpinTooltip(); });
+    mapBuilt = true;
+  }
+
+  function applyMapSettings() {
+    if (!leafletMap) return;
+    var lat = parseFloat(document.getElementById('map-center-lat').value);
+    var lng = parseFloat(document.getElementById('map-center-lng').value);
+    var zoom = parseInt(document.getElementById('map-zoom').value, 10);
+    if (!isNaN(lat) && !isNaN(lng) && !isNaN(zoom)) {
+      leafletMap.setView([lat, lng], zoom);
+      // Persist override
+      if (activeSport) {
+        activeSport.mapConfig = { center: [lat, lng], zoom: zoom };
+      }
+    }
+  }
+
+  function resetMapSettings() {
+    if (!activeSport) return;
+    var config = Importer.getMapConfig(activeSport.name);
+    activeSport.mapConfig = config;
+    document.getElementById('map-center-lat').value = config.center[0];
+    document.getElementById('map-center-lng').value = config.center[1];
+    document.getElementById('map-zoom').value = config.zoom;
+    if (leafletMap) leafletMap.setView(config.center, config.zoom);
+  }
+
+  function addMapMarkers() {
+    if (!activeSport || !leafletMap) return;
+
+    // Remove existing markers
+    mapMarkers.forEach(function (m) { leafletMap.removeLayer(m); });
+    mapMarkers = [];
+
     var sellers = activeSport.sellers;
+    if (hideTradeIn) {
+      sellers = sellers.filter(function (s) { return !s.trade_in_account; });
+    }
     var zipCoords = activeSport.zipCoords || {};
 
     // Group sellers by normalized zip/fsa
@@ -501,33 +546,14 @@ var Dashboard = (function () {
         this.setStyle({ fillOpacity: 0.4, weight: 2.5, color: rankColor });
       });
     });
-
-    leafletMap.on('click', function () { unpinTooltip(); });
-    mapBuilt = true;
   }
 
-  function applyMapSettings() {
-    if (!leafletMap) return;
-    var lat = parseFloat(document.getElementById('map-center-lat').value);
-    var lng = parseFloat(document.getElementById('map-center-lng').value);
-    var zoom = parseInt(document.getElementById('map-zoom').value, 10);
-    if (!isNaN(lat) && !isNaN(lng) && !isNaN(zoom)) {
-      leafletMap.setView([lat, lng], zoom);
-      // Persist override
-      if (activeSport) {
-        activeSport.mapConfig = { center: [lat, lng], zoom: zoom };
-      }
+  function toggleTradeIn(hide) {
+    hideTradeIn = hide;
+    if (leafletMap && mapBuilt) {
+      unpinTooltip();
+      addMapMarkers();
     }
-  }
-
-  function resetMapSettings() {
-    if (!activeSport) return;
-    var config = Importer.getMapConfig(activeSport.name);
-    activeSport.mapConfig = config;
-    document.getElementById('map-center-lat').value = config.center[0];
-    document.getElementById('map-center-lng').value = config.center[1];
-    document.getElementById('map-zoom').value = config.zoom;
-    if (leafletMap) leafletMap.setView(config.center, config.zoom);
   }
 
   // ══════════════════════════════════════════════
@@ -696,9 +722,12 @@ var Dashboard = (function () {
   }
 
   function insCard(s, badgeText, badgeColor, bodyHTML) {
+    var isTradeIn = !!s.trade_in;
+    var tradeInStyle = isTradeIn ? ' style="color:#02C874"' : '';
+    var tradeInEmoji = isTradeIn ? ' <span class="trade-in-badge">\u267B\uFE0F</span>' : '';
     return '<div class="ins-card">' +
       '<div class="ins-card-header"><div>' +
-      '<div class="ins-seller-id"><a href="' + adminUrl(s.sid) + '" target="_blank">' + s.sid + '</a></div>' +
+      '<div class="ins-seller-id"><a href="' + adminUrl(s.sid) + '" target="_blank"' + tradeInStyle + '>' + s.sid + tradeInEmoji + '</a></div>' +
       '<div class="ins-meta">Rank #' + s.rank + ' \u00B7 ' + s.state + ' \u00B7 ' + s.n + ' txns</div>' +
       '</div><div class="ins-badge" style="color:' + badgeColor + ';border-color:' + badgeColor + '">' + badgeText + '</div></div>' +
       bodyHTML +
@@ -815,8 +844,11 @@ var Dashboard = (function () {
         specs.forEach(function (s) {
           var pct = Math.round((s.cats[cat] || 0) / s.n * 100);
           var col = pct > 90 ? '#e8c84a' : '#4a8fe8';
+          var specTradeIn = !!s.trade_in;
+          var specStyle = specTradeIn ? ' style="color:#02C874"' : '';
+          var specEmoji = specTradeIn ? ' <span class="trade-in-badge">\u267B\uFE0F</span>' : '';
           out += '<div class="spec-row">' +
-            '<a href="' + adminUrl(s.sid) + '" target="_blank" class="spec-id">' + s.sid + '</a>' +
+            '<a href="' + adminUrl(s.sid) + '" target="_blank" class="spec-id"' + specStyle + '>' + s.sid + specEmoji + '</a>' +
             '<span class="spec-meta">#' + s.rank + ' \u00B7 ' + s.state + '</span>' +
             '<div class="spec-bar-wrap"><div class="spec-bar" style="width:' + pct + '%;background:' + col + '33;border-right:2px solid ' + col + '"></div></div>' +
             '<span class="spec-pct" style="color:' + col + '">' + pct + '%</span>' +
@@ -829,6 +861,50 @@ var Dashboard = (function () {
 
       out += '</div>';
       el.innerHTML = out;
+
+    } else if (name === 'subscriptions') {
+      var proPlus = all.filter(function (s) { return s.pro_plus; })
+        .sort(function (a, b) { return b.gmv - a.gmv; });
+      var proOnly = all.filter(function (s) { return s.pro_seller && !s.pro_plus; })
+        .sort(function (a, b) { return b.gmv - a.gmv; });
+      var noSub = all.filter(function (s) { return !s.pro_seller && !s.pro_plus; })
+        .sort(function (a, b) { return b.gmv - a.gmv; });
+
+      function subRow(s, idx) {
+        var isTradeIn = !!s.trade_in;
+        var sellerStyle = isTradeIn ? ' style="color:#02C874"' : '';
+        var tradeInEmoji = isTradeIn ? ' <span class="trade-in-badge">\u267B\uFE0F</span>' : '';
+        return '<div class="sub-row">' +
+          '<span class="sub-rank">' + (idx + 1) + '</span>' +
+          '<a href="' + adminUrl(s.sid) + '" target="_blank" class="sub-seller"' + sellerStyle + '>' + s.sid + tradeInEmoji + '</a>' +
+          '<span class="sub-state">' + escapeHtml(s.state) + '</span>' +
+          '<span class="sub-gmv">' + fmtMoney(s.gmv) + '</span>' +
+          '<span class="sub-aov">' + fmtMoney(s.aov) + '</span>' +
+          '<span class="sub-txns">' + s.n + '</span>' +
+          '</div>';
+      }
+
+      function subTable(title, list, color) {
+        var out = '<div class="sub-group"><div class="sub-title" style="color:' + color + '">' +
+          title + ' <span class="sub-count">(' + list.length + ')</span></div>';
+        if (!list.length) {
+          out += '<p class="ins-desc">No sellers in this tier.</p>';
+        } else {
+          out += '<div class="sub-table">' +
+            '<div class="sub-header-row">' +
+            '<span>#</span><span>Seller</span><span>State</span><span>Total GMV</span><span>AOV</span><span>Txns</span>' +
+            '</div>';
+          list.forEach(function (s, i) { out += subRow(s, i); });
+          out += '</div>';
+        }
+        out += '</div>';
+        return out;
+      }
+
+      el.innerHTML = '<p class="ins-desc">Sellers grouped by subscription tier, ranked by total GMV.</p>' +
+        subTable('Pro Plus', proPlus, '#e8c84a') +
+        subTable('Pro', proOnly, '#4a8fe8') +
+        subTable('No Subscription', noSub, '#6b7280');
     }
   }
 
@@ -886,7 +962,8 @@ var Dashboard = (function () {
     unpinTooltip: unpinTooltip,
     applyMapSettings: applyMapSettings,
     resetMapSettings: resetMapSettings,
-    switchInsight: switchInsight
+    switchInsight: switchInsight,
+    toggleTradeIn: toggleTradeIn
   };
 })();
 

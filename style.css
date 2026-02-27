@@ -1069,6 +1069,128 @@ td:first-child { text-align: left; }
 }
 
 /* ─── Scrollbar ─── */
+/* ─── Trade-In Styling ─── */
+.seller-link.trade-in {
+  color: #02C874;
+}
+
+.seller-link.trade-in:hover {
+  color: #02C874;
+  filter: brightness(1.2);
+}
+
+.trade-in-badge {
+  font-size: 11px;
+  margin-left: 2px;
+  vertical-align: middle;
+}
+
+/* ─── Map Toggle ─── */
+.map-toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  margin-left: 8px;
+}
+
+.map-toggle-label input[type="checkbox"] {
+  accent-color: #02C874;
+  cursor: pointer;
+}
+
+/* ─── Subscriptions Tab ─── */
+.sub-group {
+  margin-bottom: 28px;
+}
+
+.sub-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 18px;
+  letter-spacing: 2px;
+  margin-bottom: 10px;
+}
+
+.sub-count {
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.sub-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sub-header-row,
+.sub-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 60px 100px 80px 60px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+}
+
+.sub-header-row {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.sub-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: border-color .2s;
+}
+
+.sub-row:hover {
+  border-color: #3a4060;
+}
+
+.sub-rank {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.sub-seller {
+  color: var(--accent2);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.sub-seller:hover {
+  color: var(--accent);
+}
+
+.sub-state {
+  color: var(--muted);
+}
+
+.sub-gmv {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sub-aov {
+  color: var(--muted);
+}
+
+.sub-txns {
+  color: var(--muted);
+  text-align: right;
+}
+
+/* ─── Scrollbar ─── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--surface); }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }

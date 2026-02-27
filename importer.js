@@ -149,6 +149,8 @@ var Importer = (function () {
           var v = row[k];
           if (k === 'seller_id' || k === 'ship_from_state' || k === 'ship_from_zip' || k === 'category') {
             clean[k] = String(v || '').trim();
+          } else if (k === 'trade_in_account' || k === 'pro_seller' || k === 'pro_plus_seller') {
+            clean[k] = !!v;
           } else {
             clean[k] = typeof v === 'number' ? v : parseFloat(v) || 0;
           }

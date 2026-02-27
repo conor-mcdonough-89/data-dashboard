@@ -83,6 +83,7 @@
       <input type="number" id="map-zoom" min="1" max="18" step="1">
       <button class="btn btn-secondary" onclick="Dashboard.applyMapSettings()">Apply</button>
       <button class="btn btn-secondary" onclick="Dashboard.resetMapSettings()">Reset</button>
+      <label class="map-toggle-label"><input type="checkbox" id="map-hide-tradein" onchange="Dashboard.toggleTradeIn(this.checked)"> Hide Trade-In</label>
     </div>
     <p style="font-size:12px;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:12px;">
       Scroll or pinch to zoom &middot; Click pin to freeze panel &middot; Click &times; to dismiss
@@ -127,6 +128,7 @@
       <button class="ins-tab" data-insight="buyers">Buyer Quality</button>
       <button class="ins-tab" data-insight="consistency">Consistency</button>
       <button class="ins-tab" data-insight="specialists">Specialists</button>
+      <button class="ins-tab" data-insight="subscriptions">Subscriptions</button>
     </div>
     <div id="insights-content"></div>
   </div>
