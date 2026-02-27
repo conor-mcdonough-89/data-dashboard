@@ -40,13 +40,13 @@ var Insights = (function () {
       agg.transactions.push(row);
 
       // Category counts
-      var cat = (row.item_category_2 || '').toLowerCase().trim();
+      var cat = String(row.item_category_2 || '').toLowerCase().trim();
       if (cat) {
         agg.cats[cat] = (agg.cats[cat] || 0) + 1;
       }
 
       // Buyer states
-      var bstate = (row.buyer_state || '').toUpperCase().trim();
+      var bstate = String(row.buyer_state || '').toUpperCase().trim();
       if (bstate) {
         agg.buyerStates[bstate] = (agg.buyerStates[bstate] || 0) + 1;
       }
@@ -65,7 +65,7 @@ var Insights = (function () {
       }
 
       // Condition
-      var cond = (row.item_condition || '').toLowerCase().trim();
+      var cond = String(row.item_condition || '').toLowerCase().trim();
       if (cond.indexOf('new') >= 0) {
         agg.conditions.new++;
       } else {
@@ -191,7 +191,7 @@ var Insights = (function () {
   function getSpecialistCategories(swaps) {
     var counts = {};
     swaps.forEach(function (row) {
-      var cat = (row.item_category_2 || '').toLowerCase().trim();
+      var cat = String(row.item_category_2 || '').toLowerCase().trim();
       if (cat) counts[cat] = (counts[cat] || 0) + 1;
     });
     // Return categories sorted by frequency, top 10

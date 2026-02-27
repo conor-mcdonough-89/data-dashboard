@@ -325,7 +325,7 @@ var Dashboard = (function () {
     var filtered = data.filter(function (r) {
       return !search ||
         String(r.seller_id).includes(search) ||
-        (r.ship_from_state || '').toLowerCase().includes(search);
+        String(r.ship_from_state || '').toLowerCase().includes(search);
     });
 
     document.getElementById('table-info').textContent = filtered.length + ' of ' + sellers.length + ' sellers';
