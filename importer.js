@@ -155,97 +155,93 @@ var Importer = (function () {
     return MAP_CONFIGS[key] || MAP_CONFIGS['default'];
   }
 
-  // ─── Full import pipeline ───
-  function importSport(sportName, gmvFile, swapsFile, onProgress) {
+  // ─── Normalize a parsed seller row ───
+  function normalizeSellerRow(row) {
+    var clean = {};
+    Object.keys(row).forEach(function (k) {
+      var v = row[k];
+      if (k === 'seller_id' || k === 'ship_from_state' || k === 'ship_from_zip' || k === 'category') {
+        clean[k] = String(v == null ? '' : v).trim();
+      } else if (k === 'trade_in_account' || k === 'pro_seller' || k === 'pro_plus_seller' || k === 'power_seller') {
+        clean[k] = !!v;
+      } else {
+        clean[k] = typeof v === 'number' ? v : parseFloat(v) || 0;
+      }
+    });
+    clean.seller_id = String(clean.seller_id || row.seller_id || '');
+    clean.ship_from_state = String(clean.ship_from_state || row.ship_from_state || '');
+    clean.ship_from_zip = String(clean.ship_from_zip || row.ship_from_zip || '');
+    return clean;
+  }
+
+  // ─── Pipeline from already-parsed arrays (CSV or Metabase) ───
+  function importSportFromArrays(sportName, sellersRaw, swapsRaw, onProgress) {
     var progress = onProgress || function () {};
     var sportId = sportName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-    progress(5, 'Parsing GMV CSV...');
+    var sellers = (sellersRaw || []).map(normalizeSellerRow);
+    var swaps = swapsRaw || [];
 
+    var numWeeks = detectWeekCount(sellers);
+    var detectedSport = detectSport(sellers);
+
+    progress(10, 'Computing insights...');
+
+    var insights = Insights.compute(sellers, swaps, numWeeks);
+    var specialistCats = Insights.getSpecialistCategories(swaps);
+
+    progress(25, 'Loading bundled geo data...');
+
+    return Geocoder.loadBundledData().then(function () {
+      progress(35, 'Resolving zip codes...');
+      var zips = sellers.map(function (s) { return s.ship_from_zip; });
+      return Geocoder.resolveBatch(zips, function (done, total) {
+        var pct = 35 + Math.round((done / Math.max(total, 1)) * 55);
+        progress(pct, 'Geocoding: ' + done + ' / ' + total + ' zip codes...');
+      });
+    }).then(function (geoResults) {
+      var zipCoords = {};
+      sellers.forEach(function (s) {
+        var fmt = Geocoder.detectFormat(s.ship_from_zip);
+        if (fmt.type !== 'unknown' && geoResults[fmt.code]) {
+          zipCoords[fmt.code] = geoResults[fmt.code];
+        }
+      });
+
+      progress(95, 'Saving to IndexedDB...');
+
+      var sportData = {
+        id: sportId,
+        name: sportName,
+        detectedSport: detectedSport,
+        sellers: sellers,
+        numWeeks: numWeeks,
+        insights: insights,
+        specialistCats: specialistCats,
+        zipCoords: zipCoords,
+        mapConfig: getMapConfig(sportName),
+        geoDataVersion: Geocoder.GEO_DATA_VERSION,
+        importedAt: new Date().toISOString()
+      };
+
+      return saveSport(sportData).then(function () {
+        progress(100, 'Import complete!');
+        return sportData;
+      });
+    });
+  }
+
+  // ─── Full CSV import pipeline ───
+  function importSport(sportName, gmvFile, swapsFile, onProgress) {
+    var progress = onProgress || function () {};
+
+    progress(2, 'Parsing GMV CSV...');
     return parseCSV(gmvFile).then(function (sellers) {
-      progress(15, 'Parsing Swaps CSV...');
+      progress(6, 'Parsing Swaps CSV...');
       return parseCSV(swapsFile).then(function (swaps) {
-        return { sellers: sellers, swaps: swaps };
-      });
-    }).then(function (data) {
-      var sellers = data.sellers;
-      var swaps = data.swaps;
-
-      // Clean seller data — ensure numeric fields
-      sellers = sellers.map(function (row) {
-        var clean = {};
-        Object.keys(row).forEach(function (k) {
-          var v = row[k];
-          if (k === 'seller_id' || k === 'ship_from_state' || k === 'ship_from_zip' || k === 'category') {
-            clean[k] = String(v || '').trim();
-          } else if (k === 'trade_in_account' || k === 'pro_seller' || k === 'pro_plus_seller') {
-            clean[k] = !!v;
-          } else {
-            clean[k] = typeof v === 'number' ? v : parseFloat(v) || 0;
-          }
-        });
-        // Ensure seller_id is a string
-        clean.seller_id = String(clean.seller_id || row.seller_id || '');
-        clean.ship_from_state = String(clean.ship_from_state || row.ship_from_state || '');
-        clean.ship_from_zip = String(clean.ship_from_zip || row.ship_from_zip || '');
-        return clean;
-      });
-
-      // Detect week count
-      var numWeeks = detectWeekCount(sellers);
-
-      // Detect sport category from data
-      var detectedSport = detectSport(sellers);
-
-      progress(25, 'Computing insights...');
-
-      // Compute insights
-      var insights = Insights.compute(sellers, swaps, numWeeks);
-      var specialistCats = Insights.getSpecialistCategories(swaps);
-
-      progress(40, 'Loading bundled geo data...');
-
-      return Geocoder.loadBundledData().then(function () {
-        progress(50, 'Resolving zip codes...');
-
-        // Collect all unique zips
-        var zips = sellers.map(function (s) { return s.ship_from_zip; });
-
-        return Geocoder.resolveBatch(zips, function (done, total) {
-          var pct = 50 + Math.round((done / total) * 40);
-          progress(pct, 'Geocoding: ' + done + ' / ' + total + ' zip codes...');
-        });
-      }).then(function (geoResults) {
-        // Build zip_coords from resolved results
-        var zipCoords = {};
-        sellers.forEach(function (s) {
-          var fmt = Geocoder.detectFormat(s.ship_from_zip);
-          if (fmt.type !== 'unknown' && geoResults[fmt.code]) {
-            zipCoords[fmt.code] = geoResults[fmt.code];
-          }
-        });
-
-        progress(92, 'Saving to IndexedDB...');
-
-        var mapConfig = getMapConfig(sportName);
-
-        var sportData = {
-          id: sportId,
-          name: sportName,
-          detectedSport: detectedSport,
-          sellers: sellers,
-          numWeeks: numWeeks,
-          insights: insights,
-          specialistCats: specialistCats,
-          zipCoords: zipCoords,
-          mapConfig: mapConfig,
-          geoDataVersion: Geocoder.GEO_DATA_VERSION,
-          importedAt: new Date().toISOString()
-        };
-
-        return saveSport(sportData).then(function () {
-          progress(100, 'Import complete!');
-          return sportData;
+        return importSportFromArrays(sportName, sellers, swaps, function (pct, msg) {
+          // Reserve the first 8% for parsing; map the array pipeline into 8–100%
+          progress(8 + Math.round(pct * 0.92), msg);
         });
       });
     });
@@ -457,6 +453,7 @@ var Importer = (function () {
     loadSport: loadSport,
     deleteSport: deleteSport,
     importSport: importSport,
+    importSportFromArrays: importSportFromArrays,
     exportSport: exportSport,
     importFromJSON: importFromJSON,
     getMapConfig: function (name) {

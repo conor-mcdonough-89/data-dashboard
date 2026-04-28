@@ -1439,3 +1439,172 @@ td:first-child { text-align: left; }
 ::-webkit-scrollbar-track { background: var(--surface); }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* ─── Header right cluster ─── */
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.header-sync-btn {
+  padding: 8px 18px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-sync-btn .sync-icon {
+  font-size: 14px;
+  display: inline-block;
+}
+
+/* ─── Per-sport sync icon ─── */
+.sport-tab .sport-sync {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.sport-tab:hover .sport-sync { display: inline; }
+.sport-tab .sport-sync:hover { color: var(--accent2); }
+
+/* ─── Empty state action row ─── */
+.empty-state-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ─── Sync overlay ─── */
+.sync-panel { width: 560px; }
+
+.sync-config {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+}
+
+.sync-config[open] {
+  padding-bottom: 6px;
+}
+
+.sync-config > summary {
+  cursor: pointer;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text);
+  list-style: none;
+  outline: none;
+  padding: 4px 0;
+}
+
+.sync-config > summary::-webkit-details-marker { display: none; }
+
+.sync-config > summary::before {
+  content: '\25B6';
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: 9px;
+  transition: transform .15s;
+}
+
+.sync-config[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.sync-help {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: -8px 0 12px;
+}
+
+.sync-help code {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 10px;
+  color: var(--accent);
+}
+
+.sync-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.sync-cat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  transition: background .15s;
+}
+
+.sync-cat:hover {
+  background: var(--surface);
+}
+
+.sync-cat input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.sync-cat-name {
+  color: var(--text);
+  flex: 1;
+}
+
+.sync-cat-id {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.sync-cat-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.sync-cat-link {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.sync-cat-link:hover {
+  color: var(--accent);
+}
