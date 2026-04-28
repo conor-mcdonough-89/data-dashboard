@@ -1,17 +1,16 @@
 /* ═══════════════════════════════════════════════════════════════
    Vercel serverless proxy: /api/metabase/* → ${METABASE_URL}/*
    ═══════════════════════════════════════════════════════════════
-   File-based routing: this file at api/metabase/[...path].js
-   handles every request beneath /api/metabase/. It runs on the
-   Edge runtime so streaming the (potentially large) swaps response
-   doesn't bump into Vercel's serverless function payload limits.
+   Wired up via vercel.json:
 
-   Configure once in Vercel → Project → Settings → Environment
-   Variables:
+       /api/metabase/(.*)  →  /api/metabase-proxy?p=$1
 
+   This avoids bracket-filename catch-alls (which can be flaky in
+   some Vercel deployments) and uses a normal filename plus an
+   explicit rewrite rule.
+
+   Required Vercel env var:
        METABASE_URL = https://metabase.your-company.com
-
-   Then redeploy.
    ═══════════════════════════════════════════════════════════════ */
 
 export const config = { runtime: 'edge' };
@@ -56,9 +55,13 @@ export default async function handler(req) {
     return jsonError(400, 'Bad request URL');
   }
 
-  // Strip the /api/metabase prefix to derive the upstream path.
-  const tail = reqUrl.pathname.replace(/^\/api\/metabase/, '') || '/';
-  const target = upstreamBase + tail + (reqUrl.search || '');
+  // The vercel.json rewrite drops the matched path into ?p=...
+  // Forward any other query params unchanged.
+  const params = reqUrl.searchParams;
+  const tail = params.get('p') || '';
+  params.delete('p');
+  const queryStr = params.toString();
+  const target = upstreamBase + '/' + tail.replace(/^\/+/, '') + (queryStr ? '?' + queryStr : '');
 
   const fwdHeaders = new Headers();
   req.headers.forEach((value, key) => {
@@ -74,9 +77,6 @@ export default async function handler(req) {
     redirect: 'manual'
   };
   if (hasBody) {
-    // Read fully — request bodies in this app are small (login
-    // creds, native SQL payloads), and buffering avoids
-    // duplex/streaming inconsistencies across Edge environments.
     init.body = await req.arrayBuffer();
   }
 
@@ -94,8 +94,6 @@ export default async function handler(req) {
     }
   });
 
-  // Stream the upstream body straight back so large datasets
-  // (e.g. the swaps query) don't have to fit in memory.
   return new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
