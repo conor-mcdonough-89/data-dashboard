@@ -12,6 +12,12 @@ var Metabase = (function () {
   var CONFIG_KEY = 'sls-metabase-config';
   var SESSION_KEY = 'sls-metabase-session';
 
+  // All Metabase calls go through the same-origin proxy in
+  // server.js so the browser doesn't need direct cross-origin
+  // access to the Metabase server. The dashboard server controls
+  // the actual upstream URL via the METABASE_URL env var.
+  var PROXY_BASE = '/api/metabase';
+
   // Categories synced by the dashboard. id = item_category_1 value
   // in the warehouse; name = human-readable label shown in tabs.
   var CATEGORIES = [
@@ -33,7 +39,6 @@ var Metabase = (function () {
       if (!raw) return defaultConfig();
       var c = JSON.parse(raw);
       return {
-        url:        c.url || '',
         authMode:   c.authMode === 'api-key' ? 'api-key' : 'password',
         username:   c.username || '',
         password:   c.password || '',
@@ -46,13 +51,12 @@ var Metabase = (function () {
   }
 
   function defaultConfig() {
-    return { url: '', authMode: 'password', username: '', password: '', apiKey: '', databaseId: '' };
+    return { authMode: 'password', username: '', password: '', apiKey: '', databaseId: '' };
   }
 
   function setConfig(cfg) {
     var prev = getConfig();
     var clean = {
-      url:        String(cfg.url || '').replace(/\/+$/, ''),
       authMode:   cfg.authMode === 'api-key' ? 'api-key' : 'password',
       username:   String(cfg.username || '').trim(),
       password:   cfg.password == null ? '' : String(cfg.password),
@@ -60,9 +64,8 @@ var Metabase = (function () {
       databaseId: String(cfg.databaseId || '').trim()
     };
     localStorage.setItem(CONFIG_KEY, JSON.stringify(clean));
-    // Drop any cached session if creds, URL, or auth mode changed
-    if (prev.url !== clean.url ||
-        prev.authMode !== clean.authMode ||
+    // Drop any cached session if creds or auth mode changed
+    if (prev.authMode !== clean.authMode ||
         prev.username !== clean.username ||
         prev.password !== clean.password) {
       clearSession();
@@ -72,7 +75,7 @@ var Metabase = (function () {
 
   function isConfigured() {
     var c = getConfig();
-    if (!c.url || !c.databaseId) return false;
+    if (!c.databaseId) return false;
     if (c.authMode === 'api-key') return !!c.apiKey;
     return !!(c.username && c.password);
   }
@@ -94,13 +97,11 @@ var Metabase = (function () {
 
   function login() {
     var cfg = getConfig();
-    if (!cfg.url) return Promise.reject(new Error('Metabase URL not configured'));
     if (!cfg.username || !cfg.password) {
       return Promise.reject(new Error('Metabase username/password not configured'));
     }
-    return fetch(cfg.url + '/api/session', {
+    return fetch(PROXY_BASE + '/api/session', {
       method: 'POST',
-      credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: cfg.username, password: cfg.password })
     }).then(function (res) {
@@ -264,15 +265,12 @@ var Metabase = (function () {
   // POST /api/dataset returns rows + cols metadata; capped at 2,000
   // rows. Use this for the Top-100 query (always ≤100 rows).
   function runQueryRowsCols(sql) {
-    var cfg = getConfig();
-    if (!cfg.url) throw new Error('Metabase URL not configured');
     var payload = buildPayload(sql);
 
     return authedFetch(function (headers) {
       var h = Object.assign({ 'Content-Type': 'application/json' }, headers);
-      return fetch(cfg.url + '/api/dataset', {
+      return fetch(PROXY_BASE + '/api/dataset', {
         method: 'POST',
-        credentials: 'omit',
         headers: h,
         body: JSON.stringify(payload)
       });
@@ -298,15 +296,12 @@ var Metabase = (function () {
   // objects keyed by column name. Used for the swaps query, which
   // can be tens of thousands of rows for a 6-month window.
   function runQueryUnbounded(sql) {
-    var cfg = getConfig();
-    if (!cfg.url) throw new Error('Metabase URL not configured');
     var body = 'query=' + encodeURIComponent(JSON.stringify(buildPayload(sql)));
 
     return authedFetch(function (headers) {
       var h = Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, headers);
-      return fetch(cfg.url + '/api/dataset/json', {
+      return fetch(PROXY_BASE + '/api/dataset/json', {
         method: 'POST',
-        credentials: 'omit',
         headers: h,
         body: body
       });
@@ -329,12 +324,9 @@ var Metabase = (function () {
   // Quick connectivity + auth check. Resolves on success, rejects
   // with a useful error on failure.
   function testConnection() {
-    var cfg = getConfig();
-    if (!cfg.url) return Promise.reject(new Error('Metabase URL not configured'));
     return authedFetch(function (headers) {
-      return fetch(cfg.url + '/api/user/current', {
+      return fetch(PROXY_BASE + '/api/user/current', {
         method: 'GET',
-        credentials: 'omit',
         headers: headers
       });
     }).then(function (res) {

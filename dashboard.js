@@ -1007,7 +1007,7 @@ var Dashboard = (function () {
   // ══════════════════════════════════════════════
 
   var SyncUI = (function () {
-    var overlay, urlEl, userEl, passEl, keyEl, dbEl, listEl;
+    var overlay, userEl, passEl, keyEl, dbEl, listEl;
     var progressEl, progressBarEl, progressTextEl, runBtn, configEl;
     var authToggleEl, authPasswordFieldsEl, authKeyFieldsEl;
     var authMode = 'password';
@@ -1029,7 +1029,6 @@ var Dashboard = (function () {
 
     function loadConfigIntoForm() {
       var c = Metabase.getConfig();
-      urlEl.value = c.url || '';
       userEl.value = c.username || '';
       passEl.value = c.password || '';
       keyEl.value = c.apiKey || '';
@@ -1039,7 +1038,6 @@ var Dashboard = (function () {
 
     function saveConfigFromForm() {
       Metabase.setConfig({
-        url: urlEl.value,
         authMode: authMode,
         username: userEl.value,
         password: passEl.value,
@@ -1111,7 +1109,7 @@ var Dashboard = (function () {
 
       if (!Metabase.isConfigured()) {
         configEl.open = true;
-        setError('Set Metabase URL, API key, and database ID first.');
+        setError('Fill in Metabase credentials and database ID first.');
         return;
       }
 
@@ -1142,7 +1140,6 @@ var Dashboard = (function () {
 
     function init() {
       overlay = document.getElementById('sync-overlay');
-      urlEl = document.getElementById('sync-mb-url');
       userEl = document.getElementById('sync-mb-user');
       passEl = document.getElementById('sync-mb-pass');
       keyEl = document.getElementById('sync-mb-key');
@@ -1183,7 +1180,7 @@ var Dashboard = (function () {
       document.getElementById('btn-sync-test-config').addEventListener('click', function () {
         saveConfigFromForm();
         if (!Metabase.isConfigured()) {
-          setError('Fill in URL, credentials, and database ID first.');
+          setError('Fill in credentials and database ID first.');
           return;
         }
         setProgress(40, 'Testing Metabase connection...');
