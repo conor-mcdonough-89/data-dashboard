@@ -245,11 +245,12 @@
       </div>
       <div class="sync-help">
         Use the same email + password you sign into Metabase with, or paste an
-        admin-issued API key. Requests are proxied through this dashboard's
-        server (set <code>METABASE_URL</code> when you start it), so no CORS
-        configuration is needed. The database ID is the numeric id of the
-        warehouse hosting <code>rails.exports_swaps</code> /
-        <code>rails.exports_users</code>.
+        admin-issued API key. Requests are proxied through this site's
+        server, so no CORS configuration is needed — set the
+        <code>METABASE_URL</code> environment variable on the deployment
+        (Vercel → Project → Settings → Environment Variables, then redeploy).
+        The database ID is the numeric id of the warehouse hosting
+        <code>rails.exports_swaps</code> / <code>rails.exports_users</code>.
       </div>
       <div class="import-actions">
         <button class="btn btn-secondary" id="btn-sync-test-config">Test Connection</button>
