@@ -1007,7 +1007,10 @@ var Dashboard = (function () {
   // ══════════════════════════════════════════════
 
   var SyncUI = (function () {
-    var overlay, urlEl, keyEl, dbEl, listEl, progressEl, progressBarEl, progressTextEl, runBtn, configEl;
+    var overlay, userEl, passEl, keyEl, dbEl, listEl;
+    var progressEl, progressBarEl, progressTextEl, runBtn, configEl;
+    var authToggleEl, authPasswordFieldsEl, authKeyFieldsEl;
+    var authMode = 'password';
     var syncing = false;
 
     function isKnownCategory(catId) {
@@ -1015,16 +1018,29 @@ var Dashboard = (function () {
       return Metabase.CATEGORIES.some(function (c) { return c.id === catId; });
     }
 
+    function setAuthMode(mode) {
+      authMode = (mode === 'api-key') ? 'api-key' : 'password';
+      authToggleEl.querySelectorAll('.auth-mode-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-mode') === authMode);
+      });
+      authPasswordFieldsEl.style.display = (authMode === 'password') ? '' : 'none';
+      authKeyFieldsEl.style.display = (authMode === 'api-key') ? '' : 'none';
+    }
+
     function loadConfigIntoForm() {
       var c = Metabase.getConfig();
-      urlEl.value = c.url || '';
+      userEl.value = c.username || '';
+      passEl.value = c.password || '';
       keyEl.value = c.apiKey || '';
       dbEl.value = c.databaseId || '';
+      setAuthMode(c.authMode);
     }
 
     function saveConfigFromForm() {
       Metabase.setConfig({
-        url: urlEl.value,
+        authMode: authMode,
+        username: userEl.value,
+        password: passEl.value,
         apiKey: keyEl.value,
         databaseId: dbEl.value
       });
@@ -1093,7 +1109,7 @@ var Dashboard = (function () {
 
       if (!Metabase.isConfigured()) {
         configEl.open = true;
-        setError('Set Metabase URL, API key, and database ID first.');
+        setError('Fill in Metabase credentials and database ID first.');
         return;
       }
 
@@ -1124,7 +1140,8 @@ var Dashboard = (function () {
 
     function init() {
       overlay = document.getElementById('sync-overlay');
-      urlEl = document.getElementById('sync-mb-url');
+      userEl = document.getElementById('sync-mb-user');
+      passEl = document.getElementById('sync-mb-pass');
       keyEl = document.getElementById('sync-mb-key');
       dbEl = document.getElementById('sync-mb-db');
       listEl = document.getElementById('sync-cat-list');
@@ -1133,6 +1150,13 @@ var Dashboard = (function () {
       progressTextEl = document.getElementById('sync-progress-text');
       runBtn = document.getElementById('btn-sync-run');
       configEl = document.getElementById('sync-config-details');
+      authToggleEl = document.getElementById('sync-auth-toggle');
+      authPasswordFieldsEl = document.getElementById('auth-fields-password');
+      authKeyFieldsEl = document.getElementById('auth-fields-api-key');
+
+      authToggleEl.querySelectorAll('.auth-mode-btn').forEach(function (b) {
+        b.addEventListener('click', function () { setAuthMode(b.getAttribute('data-mode')); });
+      });
 
       document.getElementById('btn-header-sync').addEventListener('click', function () { open(); });
       var btnEmptySync = document.getElementById('btn-empty-sync');
@@ -1151,6 +1175,23 @@ var Dashboard = (function () {
         progressBarEl.style.background = 'var(--green)';
         progressTextEl.textContent = 'Connection saved.';
         setTimeout(function () { progressEl.classList.remove('visible'); }, 1200);
+      });
+
+      document.getElementById('btn-sync-test-config').addEventListener('click', function () {
+        saveConfigFromForm();
+        if (!Metabase.isConfigured()) {
+          setError('Fill in credentials and database ID first.');
+          return;
+        }
+        setProgress(40, 'Testing Metabase connection...');
+        Metabase.testConnection().then(function (user) {
+          progressBarEl.style.width = '100%';
+          progressBarEl.style.background = 'var(--green)';
+          progressTextEl.textContent = 'Connected as ' +
+            (user.email || user.common_name || 'unknown') + '.';
+        }).catch(function (err) {
+          setError('Connection failed: ' + (err && err.message ? err.message : err));
+        });
       });
 
       document.getElementById('btn-sync-all-cats').addEventListener('click', function () {

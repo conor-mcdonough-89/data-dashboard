@@ -10,6 +10,13 @@ var Metabase = (function () {
   'use strict';
 
   var CONFIG_KEY = 'sls-metabase-config';
+  var SESSION_KEY = 'sls-metabase-session';
+
+  // All Metabase calls go through the same-origin proxy in
+  // server.js so the browser doesn't need direct cross-origin
+  // access to the Metabase server. The dashboard server controls
+  // the actual upstream URL via the METABASE_URL env var.
+  var PROXY_BASE = '/api/metabase';
 
   // Categories synced by the dashboard. id = item_category_1 value
   // in the warehouse; name = human-readable label shown in tabs.
@@ -29,31 +36,115 @@ var Metabase = (function () {
   function getConfig() {
     try {
       var raw = localStorage.getItem(CONFIG_KEY);
-      if (!raw) return { url: '', apiKey: '', databaseId: '' };
+      if (!raw) return defaultConfig();
       var c = JSON.parse(raw);
       return {
-        url: c.url || '',
-        apiKey: c.apiKey || '',
+        authMode:   c.authMode === 'api-key' ? 'api-key' : 'password',
+        username:   c.username || '',
+        password:   c.password || '',
+        apiKey:     c.apiKey || '',
         databaseId: c.databaseId || ''
       };
     } catch (e) {
-      return { url: '', apiKey: '', databaseId: '' };
+      return defaultConfig();
     }
   }
 
+  function defaultConfig() {
+    return { authMode: 'password', username: '', password: '', apiKey: '', databaseId: '' };
+  }
+
   function setConfig(cfg) {
+    var prev = getConfig();
     var clean = {
-      url: String(cfg.url || '').replace(/\/+$/, ''),
-      apiKey: String(cfg.apiKey || '').trim(),
+      authMode:   cfg.authMode === 'api-key' ? 'api-key' : 'password',
+      username:   String(cfg.username || '').trim(),
+      password:   cfg.password == null ? '' : String(cfg.password),
+      apiKey:     String(cfg.apiKey || '').trim(),
       databaseId: String(cfg.databaseId || '').trim()
     };
     localStorage.setItem(CONFIG_KEY, JSON.stringify(clean));
+    // Drop any cached session if creds or auth mode changed
+    if (prev.authMode !== clean.authMode ||
+        prev.username !== clean.username ||
+        prev.password !== clean.password) {
+      clearSession();
+    }
     return clean;
   }
 
   function isConfigured() {
     var c = getConfig();
-    return !!(c.url && c.apiKey && c.databaseId);
+    if (!c.databaseId) return false;
+    if (c.authMode === 'api-key') return !!c.apiKey;
+    return !!(c.username && c.password);
+  }
+
+  // ─── Session token (username/password auth) ───
+  function getSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); }
+    catch (e) { return null; }
+  }
+
+  function setSession(token) {
+    if (!token) { clearSession(); return; }
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ token: token, ts: Date.now() }));
+  }
+
+  function clearSession() {
+    localStorage.removeItem(SESSION_KEY);
+  }
+
+  function login() {
+    var cfg = getConfig();
+    if (!cfg.username || !cfg.password) {
+      return Promise.reject(new Error('Metabase username/password not configured'));
+    }
+    return fetch(PROXY_BASE + '/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: cfg.username, password: cfg.password })
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (txt) {
+          throw new Error('Metabase login ' + res.status + ': ' + (txt.slice(0, 200) || res.statusText));
+        });
+      }
+      return res.json();
+    }).then(function (json) {
+      var token = json && json.id;
+      if (!token) throw new Error('Login response missing session id');
+      setSession(token);
+      return token;
+    });
+  }
+
+  function authHeaders() {
+    var cfg = getConfig();
+    if (cfg.authMode === 'api-key') {
+      if (!cfg.apiKey) return Promise.reject(new Error('Metabase API key not configured'));
+      return Promise.resolve({ 'X-API-Key': cfg.apiKey });
+    }
+    var sess = getSession();
+    if (sess && sess.token) {
+      return Promise.resolve({ 'X-Metabase-Session': sess.token });
+    }
+    return login().then(function (token) { return { 'X-Metabase-Session': token }; });
+  }
+
+  // Wraps a fetch call so a stale session triggers a single re-login + retry.
+  function authedFetch(makeRequest) {
+    return authHeaders().then(function (headers) {
+      return makeRequest(headers).then(function (res) {
+        if (res.status !== 401 && res.status !== 403) return res;
+        var cfg = getConfig();
+        if (cfg.authMode !== 'password') return res; // API key is final
+        clearSession();
+        return login().then(function (token) {
+          return makeRequest({ 'X-Metabase-Session': token });
+        });
+      });
+    });
   }
 
   // ─── SQL templates ───
@@ -174,21 +265,19 @@ var Metabase = (function () {
   // POST /api/dataset returns rows + cols metadata; capped at 2,000
   // rows. Use this for the Top-100 query (always ≤100 rows).
   function runQueryRowsCols(sql) {
-    var cfg = getConfig();
-    if (!cfg.url) throw new Error('Metabase URL not configured');
-    if (!cfg.apiKey) throw new Error('Metabase API key not configured');
+    var payload = buildPayload(sql);
 
-    return fetch(cfg.url + '/api/dataset', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-API-Key': cfg.apiKey
-      },
-      body: JSON.stringify(buildPayload(sql))
+    return authedFetch(function (headers) {
+      var h = Object.assign({ 'Content-Type': 'application/json' }, headers);
+      return fetch(PROXY_BASE + '/api/dataset', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify(payload)
+      });
     }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (txt) {
-          throw new Error('Metabase ' + res.status + ': ' + txt.slice(0, 200));
+          throw new Error('Metabase ' + res.status + ': ' + (txt.slice(0, 200) || res.statusText));
         });
       }
       return res.json();
@@ -207,23 +296,19 @@ var Metabase = (function () {
   // objects keyed by column name. Used for the swaps query, which
   // can be tens of thousands of rows for a 6-month window.
   function runQueryUnbounded(sql) {
-    var cfg = getConfig();
-    if (!cfg.url) throw new Error('Metabase URL not configured');
-    if (!cfg.apiKey) throw new Error('Metabase API key not configured');
-
     var body = 'query=' + encodeURIComponent(JSON.stringify(buildPayload(sql)));
 
-    return fetch(cfg.url + '/api/dataset/json', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'X-API-Key': cfg.apiKey
-      },
-      body: body
+    return authedFetch(function (headers) {
+      var h = Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, headers);
+      return fetch(PROXY_BASE + '/api/dataset/json', {
+        method: 'POST',
+        headers: h,
+        body: body
+      });
     }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (txt) {
-          throw new Error('Metabase ' + res.status + ': ' + txt.slice(0, 200));
+          throw new Error('Metabase ' + res.status + ': ' + (txt.slice(0, 200) || res.statusText));
         });
       }
       return res.json();
@@ -233,6 +318,24 @@ var Metabase = (function () {
         throw new Error('Unexpected response from /api/dataset/json');
       }
       return rows;
+    });
+  }
+
+  // Quick connectivity + auth check. Resolves on success, rejects
+  // with a useful error on failure.
+  function testConnection() {
+    return authedFetch(function (headers) {
+      return fetch(PROXY_BASE + '/api/user/current', {
+        method: 'GET',
+        headers: headers
+      });
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (txt) {
+          throw new Error('Auth check ' + res.status + ': ' + (txt.slice(0, 200) || res.statusText));
+        });
+      }
+      return res.json();
     });
   }
 
@@ -309,6 +412,8 @@ var Metabase = (function () {
     getConfig: getConfig,
     setConfig: setConfig,
     isConfigured: isConfigured,
+    testConnection: testConnection,
+    clearSession: clearSession,
     fetchCategoryData: fetchCategoryData,
     syncCategory: syncCategory,
     syncAll: syncAll
