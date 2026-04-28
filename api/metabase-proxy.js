@@ -43,9 +43,24 @@ function jsonError(status, message) {
 }
 
 export default async function handler(req) {
-  const upstreamBase = (process.env.METABASE_URL || '').replace(/\/+$/, '');
+  let upstreamBase = (process.env.METABASE_URL || '').trim().replace(/\/+$/, '');
   if (!upstreamBase) {
     return jsonError(500, 'METABASE_URL env var is not set on this deployment.');
+  }
+  // Tolerate forgotten scheme (e.g. "metabase.example.com")
+  if (!/^https?:\/\//i.test(upstreamBase)) {
+    upstreamBase = 'https://' + upstreamBase;
+  }
+  // Validate the configured upstream up front so we fail with a
+  // useful message instead of an opaque "Invalid URL string" from
+  // fetch() further down.
+  try {
+    // eslint-disable-next-line no-new
+    new URL(upstreamBase);
+  } catch (e) {
+    return jsonError(500,
+      'METABASE_URL is not a valid URL: ' + JSON.stringify(process.env.METABASE_URL) +
+      ' (expected something like https://metabase.example.com)');
   }
 
   let reqUrl;
@@ -84,7 +99,9 @@ export default async function handler(req) {
   try {
     upstream = await fetch(target, init);
   } catch (err) {
-    return jsonError(502, 'Upstream Metabase error: ' + (err && err.message ? err.message : String(err)));
+    const msg = err && err.message ? err.message : String(err);
+    return jsonError(502,
+      'Upstream Metabase error (' + msg + '). Target was: ' + target);
   }
 
   const respHeaders = new Headers();
