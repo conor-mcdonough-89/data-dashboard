@@ -19,10 +19,15 @@
     <div class="logo" id="header-logo">SidelineSwap</div>
     <div class="subtitle" id="header-subtitle">Seller Dashboard</div>
   </div>
-  <div class="stat-pills" id="header-pills">
-    <div class="pill">Sellers: <span id="total-sellers">0</span></div>
-    <div class="pill">Total GMV: <span id="total-gmv">—</span></div>
-    <div class="pill">States: <span id="total-states">—</span></div>
+  <div class="header-right">
+    <div class="stat-pills" id="header-pills">
+      <div class="pill">Sellers: <span id="total-sellers">0</span></div>
+      <div class="pill">Total GMV: <span id="total-gmv">—</span></div>
+      <div class="pill">States: <span id="total-states">—</span></div>
+    </div>
+    <button class="btn btn-primary header-sync-btn" id="btn-header-sync" title="Sync from Metabase">
+      <span class="sync-icon">&#x21BB;</span> Sync
+    </button>
   </div>
 </div>
 
@@ -47,12 +52,15 @@
   <div class="panel active" id="panel-empty">
     <div class="empty-state">
       <div class="empty-state-icon">&#9917;</div>
-      <div class="empty-state-title">No Sports Imported</div>
+      <div class="empty-state-title">No Sports Loaded</div>
       <div class="empty-state-text">
-        Click the + tab above to import your first sport.
-        You'll need a Weekly GMV CSV and a Swaps CSV.
+        Sync directly from Metabase to pull the latest seller data,
+        or click the + tab above to import CSVs manually.
       </div>
-      <button class="btn btn-primary" id="btn-empty-import">Import Sport Data</button>
+      <div class="empty-state-actions">
+        <button class="btn btn-primary" id="btn-empty-sync">Sync from Metabase</button>
+        <button class="btn btn-secondary" id="btn-empty-import">Import CSVs</button>
+      </div>
     </div>
   </div>
 
@@ -192,6 +200,65 @@
   </div>
 </div>
 
+<!-- ═══ Metabase Sync Overlay ═══ -->
+<div class="importer-overlay" id="sync-overlay">
+  <div class="importer-panel sync-panel">
+    <div class="importer-title">Sync from Metabase</div>
+    <div class="importer-subtitle">Pull the latest seller GMV + swaps data straight from Metabase</div>
+
+    <details class="sync-config" id="sync-config-details">
+      <summary>Metabase connection</summary>
+      <div class="import-field">
+        <label>Metabase URL</label>
+        <input class="import-sport-name" id="sync-mb-url"
+               placeholder="https://metabase.example.com">
+      </div>
+      <div class="import-field">
+        <label>API Key</label>
+        <input class="import-sport-name" id="sync-mb-key" type="password"
+               placeholder="mb_api_…">
+      </div>
+      <div class="import-field">
+        <label>Database ID</label>
+        <input class="import-sport-name" id="sync-mb-db"
+               placeholder="e.g. 2">
+      </div>
+      <div class="sync-help">
+        Your Metabase admin must enable API keys and allow this origin via
+        <code>MB_CORS_ALLOWED_HOSTS</code>. The database ID is the numeric id of
+        the warehouse hosting <code>rails.exports_swaps</code> /
+        <code>rails.exports_users</code>.
+      </div>
+      <div class="import-actions">
+        <button class="btn btn-secondary" id="btn-sync-save-config">Save Connection</button>
+      </div>
+    </details>
+
+    <div class="import-field">
+      <label>Categories to Sync</label>
+      <div class="sync-cat-list" id="sync-cat-list">
+        <!-- Populated dynamically from Metabase.CATEGORIES -->
+      </div>
+      <div class="sync-cat-actions">
+        <button class="sync-cat-link" id="btn-sync-all-cats">Select all</button>
+        <button class="sync-cat-link" id="btn-sync-no-cats">Clear</button>
+      </div>
+    </div>
+
+    <div class="import-progress" id="sync-progress">
+      <div class="progress-bar-wrap">
+        <div class="progress-bar" id="sync-progress-bar"></div>
+      </div>
+      <div class="progress-text" id="sync-progress-text">Preparing...</div>
+    </div>
+
+    <div class="import-actions">
+      <button class="btn btn-primary" id="btn-sync-run">Sync Selected</button>
+      <button class="btn btn-secondary" id="btn-sync-cancel">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══ Password Gate ═══ -->
 <div class="pw-overlay" id="pw-overlay">
   <div class="pw-box">
@@ -218,6 +285,7 @@
 <script src="geocoder.js"></script>
 <script src="insights.js"></script>
 <script src="importer.js"></script>
+<script src="metabase.js"></script>
 <script src="dashboard.js"></script>
 
 <script>

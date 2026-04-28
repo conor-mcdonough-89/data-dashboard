@@ -86,8 +86,14 @@ var Dashboard = (function () {
         ? new Date(sport.importedAt).toLocaleDateString()
         : '';
 
+      var canSync = sport.detectedSport && SyncUI.isKnownCategory(sport.detectedSport);
+      var syncSpan = canSync
+        ? ' <span class="sport-sync" title="Resync from Metabase">&#x21BB;</span>'
+        : '';
+
       btn.innerHTML = sportIcon(sport.name) + ' ' + escapeHtml(sport.name) +
         (imported ? ' <span class="sport-meta">' + imported + '</span>' : '') +
+        syncSpan +
         ' <span class="sport-export" title="Export snapshot">&#8681;</span>' +
         ' <span class="sport-delete" title="Delete sport">&times;</span>';
 
@@ -101,6 +107,11 @@ var Dashboard = (function () {
         if (e.target.classList.contains('sport-export')) {
           e.stopPropagation();
           Importer.exportSport(sport.id);
+          return;
+        }
+        if (e.target.classList.contains('sport-sync')) {
+          e.stopPropagation();
+          SyncUI.open([sport.detectedSport]);
           return;
         }
         switchSport(sport.id);
@@ -269,14 +280,48 @@ var Dashboard = (function () {
 
   // ─── Called by importer on success ───
   function onSportImported(sportData) {
-    // Replace or add
     var idx = allSports.findIndex(function (s) { return s.id === sportData.id; });
-    if (idx >= 0) {
-      allSports[idx] = sportData;
+    if (idx >= 0) allSports[idx] = sportData;
+    else allSports.push(sportData);
+
+    // If we're refreshing the currently-active sport, force a rebuild
+    // (switchSport short-circuits when the id matches).
+    if (activeSportId === sportData.id) {
+      activeSport = sportData;
+      resetRenderState();
+      renderSportTabs();
+      updateHeader();
+      showDashboard();
+      switchDashTab(activeDashTab);
     } else {
-      allSports.push(sportData);
+      switchSport(sportData.id);
     }
-    switchSport(sportData.id);
+  }
+
+  // ─── Called by SyncUI after batch sync completes ───
+  function onSportsSynced(sportDataArray) {
+    if (!sportDataArray || !sportDataArray.length) return;
+    sportDataArray.forEach(function (sportData) {
+      var idx = allSports.findIndex(function (s) { return s.id === sportData.id; });
+      if (idx >= 0) allSports[idx] = sportData;
+      else allSports.push(sportData);
+    });
+
+    var target = sportDataArray[0];
+    var stillActive = activeSportId && allSports.some(function (s) { return s.id === activeSportId; });
+    var nextId = stillActive ? activeSportId : target.id;
+
+    if (activeSportId === nextId) {
+      activeSport = allSports.find(function (s) { return s.id === nextId; }) || null;
+      resetRenderState();
+      renderSportTabs();
+      updateHeader();
+      showDashboard();
+      switchDashTab(activeDashTab);
+    } else {
+      activeSportId = null; // force switchSport to run
+      switchSport(nextId);
+    }
   }
 
   // ══════════════════════════════════════════════
@@ -958,6 +1003,170 @@ var Dashboard = (function () {
   }
 
   // ══════════════════════════════════════════════
+  // METABASE SYNC UI
+  // ══════════════════════════════════════════════
+
+  var SyncUI = (function () {
+    var overlay, urlEl, keyEl, dbEl, listEl, progressEl, progressBarEl, progressTextEl, runBtn, configEl;
+    var syncing = false;
+
+    function isKnownCategory(catId) {
+      if (!catId) return false;
+      return Metabase.CATEGORIES.some(function (c) { return c.id === catId; });
+    }
+
+    function loadConfigIntoForm() {
+      var c = Metabase.getConfig();
+      urlEl.value = c.url || '';
+      keyEl.value = c.apiKey || '';
+      dbEl.value = c.databaseId || '';
+    }
+
+    function saveConfigFromForm() {
+      Metabase.setConfig({
+        url: urlEl.value,
+        apiKey: keyEl.value,
+        databaseId: dbEl.value
+      });
+    }
+
+    function renderCategoryList(preselect) {
+      var preset = {};
+      (preselect || []).forEach(function (id) { preset[id] = true; });
+
+      // Default = select all when no preselection given
+      var selectAll = !preselect || !preselect.length;
+
+      listEl.innerHTML = '';
+      Metabase.CATEGORIES.forEach(function (cat) {
+        var checked = preset[cat.id] || selectAll;
+        var label = document.createElement('label');
+        label.className = 'sync-cat';
+        label.innerHTML =
+          '<input type="checkbox" value="' + cat.id + '"' + (checked ? ' checked' : '') + '>' +
+          '<span class="sync-cat-name">' + cat.name + '</span>' +
+          '<span class="sync-cat-id">' + cat.id + '</span>';
+        listEl.appendChild(label);
+      });
+    }
+
+    function selectedCategoryIds() {
+      return Array.prototype.slice.call(listEl.querySelectorAll('input[type=checkbox]:checked'))
+        .map(function (i) { return i.value; });
+    }
+
+    function setProgress(pct, msg) {
+      progressEl.classList.add('visible');
+      progressBarEl.style.width = pct + '%';
+      progressBarEl.style.background = '';
+      progressTextEl.textContent = msg;
+    }
+
+    function setError(msg) {
+      progressEl.classList.add('visible');
+      progressBarEl.style.width = '100%';
+      progressBarEl.style.background = 'var(--red)';
+      progressTextEl.textContent = msg;
+    }
+
+    function open(preselect) {
+      overlay.classList.add('visible');
+      loadConfigIntoForm();
+      renderCategoryList(preselect);
+      progressEl.classList.remove('visible');
+      progressBarEl.style.width = '0%';
+      progressBarEl.style.background = '';
+      configEl.open = !Metabase.isConfigured();
+      runBtn.disabled = false;
+    }
+
+    function close() {
+      if (syncing) return;
+      overlay.classList.remove('visible');
+    }
+
+    function runSync() {
+      if (syncing) return;
+
+      // Persist any inline edits before kicking off the run
+      saveConfigFromForm();
+
+      if (!Metabase.isConfigured()) {
+        configEl.open = true;
+        setError('Set Metabase URL, API key, and database ID first.');
+        return;
+      }
+
+      var cats = selectedCategoryIds();
+      if (!cats.length) {
+        setError('Select at least one category to sync.');
+        return;
+      }
+
+      syncing = true;
+      runBtn.disabled = true;
+      setProgress(2, 'Starting sync...');
+
+      Metabase.syncAll(cats, function (pct, msg) {
+        setProgress(pct, msg);
+      }).then(function (sports) {
+        syncing = false;
+        runBtn.disabled = false;
+        onSportsSynced(sports);
+        setTimeout(function () { overlay.classList.remove('visible'); }, 600);
+      }).catch(function (err) {
+        console.error('Sync error:', err);
+        syncing = false;
+        runBtn.disabled = false;
+        setError('Error: ' + (err && err.message ? err.message : err));
+      });
+    }
+
+    function init() {
+      overlay = document.getElementById('sync-overlay');
+      urlEl = document.getElementById('sync-mb-url');
+      keyEl = document.getElementById('sync-mb-key');
+      dbEl = document.getElementById('sync-mb-db');
+      listEl = document.getElementById('sync-cat-list');
+      progressEl = document.getElementById('sync-progress');
+      progressBarEl = document.getElementById('sync-progress-bar');
+      progressTextEl = document.getElementById('sync-progress-text');
+      runBtn = document.getElementById('btn-sync-run');
+      configEl = document.getElementById('sync-config-details');
+
+      document.getElementById('btn-header-sync').addEventListener('click', function () { open(); });
+      var btnEmptySync = document.getElementById('btn-empty-sync');
+      if (btnEmptySync) btnEmptySync.addEventListener('click', function () { open(); });
+
+      document.getElementById('btn-sync-cancel').addEventListener('click', close);
+      overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) close();
+      });
+
+      document.getElementById('btn-sync-save-config').addEventListener('click', function () {
+        saveConfigFromForm();
+        configEl.open = false;
+        progressEl.classList.add('visible');
+        progressBarEl.style.width = '100%';
+        progressBarEl.style.background = 'var(--green)';
+        progressTextEl.textContent = 'Connection saved.';
+        setTimeout(function () { progressEl.classList.remove('visible'); }, 1200);
+      });
+
+      document.getElementById('btn-sync-all-cats').addEventListener('click', function () {
+        listEl.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = true; });
+      });
+      document.getElementById('btn-sync-no-cats').addEventListener('click', function () {
+        listEl.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = false; });
+      });
+
+      runBtn.addEventListener('click', runSync);
+    }
+
+    return { init: init, open: open, isKnownCategory: isKnownCategory };
+  })();
+
+  // ══════════════════════════════════════════════
   // INITIALIZATION
   // ══════════════════════════════════════════════
 
@@ -976,8 +1185,9 @@ var Dashboard = (function () {
       });
     });
 
-    // Initialize importer UI
+    // Initialize importer + sync UIs
     Importer.init();
+    SyncUI.init();
 
     // Load all sports from IndexedDB
     Importer.loadAllSports().then(function (sports) {
@@ -1002,6 +1212,7 @@ var Dashboard = (function () {
   return {
     init: init,
     onSportImported: onSportImported,
+    onSportsSynced: onSportsSynced,
     sortTable: sortTable,
     filterTable: filterTable,
     unpinTooltip: unpinTooltip,
