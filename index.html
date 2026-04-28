@@ -213,24 +213,51 @@
         <input class="import-sport-name" id="sync-mb-url"
                placeholder="https://metabase.example.com">
       </div>
+
       <div class="import-field">
-        <label>API Key</label>
-        <input class="import-sport-name" id="sync-mb-key" type="password"
-               placeholder="mb_api_…">
+        <label>Sign In With</label>
+        <div class="auth-mode-toggle" id="sync-auth-toggle">
+          <button type="button" class="auth-mode-btn active" data-mode="password">Username + Password</button>
+          <button type="button" class="auth-mode-btn" data-mode="api-key">API Key</button>
+        </div>
       </div>
+
+      <div class="auth-fields" id="auth-fields-password">
+        <div class="import-field">
+          <label>Username / Email</label>
+          <input class="import-sport-name" id="sync-mb-user"
+                 autocomplete="off" placeholder="you@sidelineswap.com">
+        </div>
+        <div class="import-field">
+          <label>Password</label>
+          <input class="import-sport-name" id="sync-mb-pass" type="password"
+                 autocomplete="off" placeholder="Metabase password">
+        </div>
+      </div>
+
+      <div class="auth-fields" id="auth-fields-api-key" style="display:none;">
+        <div class="import-field">
+          <label>API Key</label>
+          <input class="import-sport-name" id="sync-mb-key" type="password"
+                 autocomplete="off" placeholder="mb_api_…">
+        </div>
+      </div>
+
       <div class="import-field">
         <label>Database ID</label>
         <input class="import-sport-name" id="sync-mb-db"
                placeholder="e.g. 2">
       </div>
       <div class="sync-help">
-        Your Metabase admin must enable API keys and allow this origin via
+        Use the same email + password you sign into Metabase with, or paste an
+        admin-issued API key. Your Metabase admin must allow this origin via
         <code>MB_CORS_ALLOWED_HOSTS</code>. The database ID is the numeric id of
         the warehouse hosting <code>rails.exports_swaps</code> /
         <code>rails.exports_users</code>.
       </div>
       <div class="import-actions">
-        <button class="btn btn-secondary" id="btn-sync-save-config">Save Connection</button>
+        <button class="btn btn-secondary" id="btn-sync-test-config">Test Connection</button>
+        <button class="btn btn-secondary" id="btn-sync-save-config">Save</button>
       </div>
     </details>
 
