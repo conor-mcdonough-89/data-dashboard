@@ -215,6 +215,7 @@ var Importer = (function () {
         name: sportName,
         detectedSport: detectedSport,
         sellers: sellers,
+        swaps: swaps,
         numWeeks: numWeeks,
         insights: insights,
         specialistCats: specialistCats,

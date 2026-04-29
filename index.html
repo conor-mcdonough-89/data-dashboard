@@ -34,6 +34,13 @@
 <!-- ═══ Sport Tabs ═══ -->
 <div class="sport-tabs" id="sport-tabs">
   <!-- Populated dynamically -->
+  <button class="sport-tab-special" id="btn-ad-candidates" title="Cross-sport ad candidates">
+    <svg class="ad-tab-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M23 7l-7 5 7 5V7z"></path>
+      <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+    </svg>
+    Ad Candidates
+  </button>
   <button class="sport-tab-add" id="btn-add-sport" title="Import new sport">+</button>
 </div>
 
@@ -125,6 +132,16 @@
     <div class="chart-wrap">
       <canvas id="gmv-chart"></canvas>
     </div>
+  </div>
+
+  <!-- AD CANDIDATES PANEL (cross-sport) -->
+  <div class="panel" id="panel-ad-candidates">
+    <div class="section-title">Ad Candidates</div>
+    <p class="ins-desc ad-explainer">
+      Sellers across all sports who likely have premium, hard-to-find inventory and aren't trade-in accounts or brick-and-mortar shops.
+    </p>
+    <div class="ad-chip-row" id="ad-chip-row"></div>
+    <div id="ad-results"></div>
   </div>
 
   <!-- INSIGHTS PANEL -->
