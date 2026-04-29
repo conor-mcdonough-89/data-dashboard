@@ -1864,6 +1864,19 @@ td:first-child { text-align: left; }
   white-space: nowrap;
 }
 
+.ad-topcat-cond {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
 .ad-topcat-prices {
   color: var(--muted);
   font-size: 10px;

@@ -211,31 +211,31 @@ var Insights = (function () {
      Manual-test checklist:
      - Trade-in seller is excluded
      - Seller with 5 swaps is excluded (depth floor)
-     - Seller selling only `tennis-balls` (highest-frequency, low-priced)
-       gets low PremiumInCategory and low Niche
-     - Seller with mostly `vintage-wood-racquets` at high prices gets
-       high PremiumInCategory AND high Niche
+     - Seller selling new tennis-balls at retail prices does NOT score
+       high on PremiumInCategory (their prices are typical for new
+       tennis-balls)
+     - Seller selling used ice-hockey-skates at new-skate prices DOES
+       score high on PremiumInCategory (the pro-stock signal —
+       premium-for-condition)
      - Seller with mid-priced items in a rare category gets high Niche
        but mid PremiumInCategory
-     - Seller with high-priced items in a common category gets high
-       PremiumInCategory but low Niche
+     - Seller with 50 swaps all in one category gets low Diversity;
+       seller with 50 swaps across 25 categories gets high Diversity
+       (raw value capped at 0.6 before normalization)
      - Pro+ seller with 200 swaps/week gets a meaningfully reduced
        IndividualScore but isn't excluded
      - All six sub-scores in [0, 1]; final adScore in [0, 1]
-     - Categories with <5 swaps fall back to sport-wide median
-       (no NaN/Infinity)
+     - (cat, cond) pairs with <5 swaps fall back to category-wide
+       median; categories with <5 swaps fall back to sport-wide
+       median; no NaN/Infinity
+     - item_condition string variants ("New", "new", "new_with_tags",
+       "new-with-tags") all bucket together
+     - Empty swaps array, single-swap sport, all-trade-in sellers all
+       return [] without errors
      ─────────────────────────────────────────────────────────────── */
 
-  var GOOD_CONDITIONS = ['new', 'new with tags', 'new other', 'excellent', 'like new'];
-
   function normalizeCondition(cond) {
-    return String(cond || '').toLowerCase().trim()
-      .replace(/[_-]+/g, ' ')
-      .replace(/\s+/g, ' ');
-  }
-
-  function isGoodCondition(cond) {
-    return GOOD_CONDITIONS.indexOf(normalizeCondition(cond)) >= 0;
+    return String(cond || '').toLowerCase().trim().replace(/_/g, '-');
   }
 
   function median(arr) {
@@ -289,25 +289,35 @@ var Insights = (function () {
     sellers = sellers || [];
     swaps = swaps || [];
 
+    if (!sellers.length) return [];
+
     // Only score sellers in the top-100 list
     var sellerMap = {};
     sellers.forEach(function (s) { sellerMap[s.seller_id] = s; });
 
-    // Sport-wide aggregates: category counts, per-category prices, all prices
-    var catCounts = {};
-    var catPrices = {};
+    // Sport-wide aggregates
+    var catCounts = {};       // cat -> swap count
+    var catPrices = {};       // cat -> [prices]
+    var pairPrices = {};      // "cat||cond" -> [prices]
     var allPrices = [];
 
     swaps.forEach(function (sw) {
       var price = Number(sw.cash_offer_amount);
       var hasPrice = isFinite(price) && price > 0;
       var cat = String(sw.item_category_2 || '').toLowerCase().trim();
+      var cond = normalizeCondition(sw.item_condition);
+
       if (cat) catCounts[cat] = (catCounts[cat] || 0) + 1;
       if (hasPrice) {
         allPrices.push(price);
         if (cat) {
           if (!catPrices[cat]) catPrices[cat] = [];
           catPrices[cat].push(price);
+          if (cond) {
+            var pairKey = cat + '||' + cond;
+            if (!pairPrices[pairKey]) pairPrices[pairKey] = [];
+            pairPrices[pairKey].push(price);
+          }
         }
       }
     });
@@ -315,14 +325,23 @@ var Insights = (function () {
     var sportMedian = median(allPrices);
     if (!(sportMedian > 0)) sportMedian = 1;
 
+    var pairMedians = {};
+    Object.keys(pairPrices).forEach(function (k) {
+      pairMedians[k] = median(pairPrices[k]);
+    });
     var catMedians = {};
     Object.keys(catPrices).forEach(function (c) {
-      catMedians[c] = catPrices[c].length >= 5 ? median(catPrices[c]) : sportMedian;
+      catMedians[c] = median(catPrices[c]);
     });
 
-    function categoryMedian(cat) {
-      if (!cat) return sportMedian;
-      return catMedians[cat] != null ? catMedians[cat] : sportMedian;
+    // Reference median for one swap, with the (pair → cat → sport) fallback chain
+    function referenceMedian(cat, cond) {
+      if (cat && cond) {
+        var key = cat + '||' + cond;
+        if (pairPrices[key] && pairPrices[key].length >= 5) return pairMedians[key];
+      }
+      if (cat && catPrices[cat] && catPrices[cat].length >= 5) return catMedians[cat];
+      return sportMedian;
     }
 
     // Group swaps by seller (only for sellers in the top-100 list)
@@ -355,20 +374,22 @@ var Insights = (function () {
       var logRatios = [];
       var rawRatios = [];
       var rarityWeights = [];
-      var goodCondCount = 0;
+      var conditionCounts = {};
       var perCat = {};
+      var uniqueCats = {};
 
       swList.forEach(function (sw) {
         var price = Number(sw.cash_offer_amount);
         var hasPrice = isFinite(price) && price > 0;
         var cat = String(sw.item_category_2 || '').toLowerCase().trim();
+        var cond = normalizeCondition(sw.item_condition);
 
         if (hasPrice) prices.push(price);
 
         if (hasPrice) {
-          var med = categoryMedian(cat);
-          if (med > 0) {
-            var ratio = price / med;
+          var refMed = referenceMedian(cat, cond);
+          if (refMed > 0) {
+            var ratio = price / refMed;
             rawRatios.push(ratio);
             logRatios.push(Math.log(ratio));
           }
@@ -377,12 +398,14 @@ var Insights = (function () {
         if (cat) {
           var freq = catCounts[cat] || 0;
           rarityWeights.push(1 / Math.log(2 + freq));
-          if (!perCat[cat]) perCat[cat] = { count: 0, prices: [] };
+          uniqueCats[cat] = true;
+          if (!perCat[cat]) perCat[cat] = { count: 0, prices: [], conditions: {} };
           perCat[cat].count++;
           if (hasPrice) perCat[cat].prices.push(price);
+          if (cond) perCat[cat].conditions[cond] = (perCat[cat].conditions[cond] || 0) + 1;
         }
 
-        if (isGoodCondition(sw.item_condition)) goodCondCount++;
+        if (cond) conditionCounts[cond] = (conditionCounts[cond] || 0) + 1;
       });
 
       var medianAOV = median(prices);
@@ -392,17 +415,33 @@ var Insights = (function () {
         ? rarityWeights.reduce(function (a, b) { return a + b; }, 0) / rarityWeights.length
         : 0;
       var swapsPerActiveWeek = activeWeeks > 0 ? n / activeWeeks : 0;
-      var conditionShare = n > 0 ? goodCondCount / n : 0;
+      var uniqueCategoriesCount = Object.keys(uniqueCats).length;
+      var diversityRaw = Math.min(0.6, uniqueCategoriesCount / Math.max(n, 1));
+
+      var conditionMix = {};
+      Object.keys(conditionCounts).forEach(function (c) {
+        conditionMix[c] = conditionCounts[c] / n;
+      });
 
       var topCategories = Object.keys(perCat)
         .sort(function (a, b) { return perCat[b].count - perCat[a].count; })
         .slice(0, 3)
         .map(function (cat) {
+          var info = perCat[cat];
+          var dominantCondition = '';
+          var maxC = 0;
+          Object.keys(info.conditions).forEach(function (c) {
+            if (info.conditions[c] > maxC) {
+              maxC = info.conditions[c];
+              dominantCondition = c;
+            }
+          });
           return {
             cat: cat,
-            count: perCat[cat].count,
-            sellerMedianAOV: median(perCat[cat].prices),
-            categoryMedianAOV: categoryMedian(cat)
+            count: info.count,
+            sellerMedianAOV: median(info.prices),
+            pairMedianAOV: referenceMedian(cat, dominantCondition),
+            dominantCondition: dominantCondition
           };
         });
 
@@ -419,13 +458,15 @@ var Insights = (function () {
         _premiumRaw: medianAOV,
         _depthRaw: Math.log(1 + n) * (activeWeeks / Math.max(numWeeks, 1)),
         _swapsPerActiveWeek: swapsPerActiveWeek,
-        _conditionShare: Math.max(0, Math.min(1, conditionShare)),
+        _diversityRaw: diversityRaw,
         stats: {
           swapCount: n,
           activeWeeks: activeWeeks,
           medianAOV: medianAOV,
           swapsPerActiveWeek: swapsPerActiveWeek,
           medianPremiumRatio: medianPremiumRatio,
+          uniqueCategories: uniqueCategoriesCount,
+          conditionMix: conditionMix,
           topCategories: topCategories
         }
       });
@@ -433,11 +474,12 @@ var Insights = (function () {
 
     if (!cohort.length) return [];
 
-    // Min-max normalize the four cohort-relative sub-scores
+    // Min-max normalize the cohort-relative sub-scores
     var picNorm = minMax(cohort.map(function (c) { return c._picRaw; }));
     var nicheNorm = minMax(cohort.map(function (c) { return c._nicheRaw; }));
     var premiumNorm = minMax(cohort.map(function (c) { return c._premiumRaw; }));
     var depthNorm = minMax(cohort.map(function (c) { return c._depthRaw; }));
+    var diversityNorm = minMax(cohort.map(function (c) { return c._diversityRaw; }));
 
     // IndividualScore: anti-B&M soft penalty (already in [0,1], no min-max)
     var sortedSPAW = cohort.map(function (c) { return c._swapsPerActiveWeek; })
@@ -449,29 +491,27 @@ var Insights = (function () {
       if (c.pro_plus_seller) indiv -= 0.15;
       indiv = Math.max(0, Math.min(1, indiv));
 
-      var sub = {
+      c.subscores = {
         premiumInCategory: picNorm[i],
         niche: nicheNorm[i],
         premium: premiumNorm[i],
         depth: depthNorm[i],
         individual: indiv,
-        condition: c._conditionShare
+        diversity: diversityNorm[i]
       };
-
-      c.subscores = sub;
-      c.adScore = 0.35 * sub.premiumInCategory
-                + 0.10 * sub.niche
-                + 0.15 * sub.premium
-                + 0.20 * sub.depth
-                + 0.12 * sub.individual
-                + 0.08 * sub.condition;
+      c.adScore = 0.35 * c.subscores.premiumInCategory
+                + 0.10 * c.subscores.niche
+                + 0.15 * c.subscores.premium
+                + 0.20 * c.subscores.depth
+                + 0.12 * c.subscores.individual
+                + 0.08 * c.subscores.diversity;
 
       delete c._picRaw;
       delete c._nicheRaw;
       delete c._premiumRaw;
       delete c._depthRaw;
       delete c._swapsPerActiveWeek;
-      delete c._conditionShare;
+      delete c._diversityRaw;
     });
 
     cohort.sort(function (a, b) { return b.adScore - a.adScore; });
