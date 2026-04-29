@@ -10,6 +10,23 @@ var Dashboard = (function () {
   var allSports = [];       // array of sportData objects
   var activeSportId = null;  // current sport id
   var activeSport = null;    // current sportData reference
+  var adView = false;        // true when the cross-sport Ad Candidates tab is active
+  var adCache = null;        // { sportId: candidatesArray } cached per session
+  var adFilter = 'ALL';      // active sport filter chip ('ALL' or sportId)
+
+  // Hardcoded sport color map for the Ad Candidates badges
+  var SPORT_COLORS = {
+    tennis: '#e8c84a',
+    hockey: '#4a8fe8',
+    baseball: '#4ae89a',
+    softball: '#e84a6a',
+    golf: '#a86fd6',
+    lacrosse: '#e89a4a'
+  };
+  function sportColor(sport) {
+    var key = (sport.detectedSport || sport.id || '').toLowerCase();
+    return SPORT_COLORS[key] || '#6b7280';
+  }
 
   // Per-sport rendering state (reset on sport switch)
   var sortCol = 'gmv_rank';
@@ -71,9 +88,11 @@ var Dashboard = (function () {
 
   function renderSportTabs() {
     var container = document.getElementById('sport-tabs');
-    var addBtn = document.getElementById('btn-add-sport');
+    // Insert sport tabs before the Ad Candidates button (or fall back to the + button)
+    var insertRef = document.getElementById('btn-ad-candidates') ||
+                    document.getElementById('btn-add-sport');
 
-    // Remove existing sport tabs (keep the + button)
+    // Remove existing sport tabs (keep the special buttons)
     var existing = container.querySelectorAll('.sport-tab');
     existing.forEach(function (el) { el.remove(); });
 
@@ -117,11 +136,17 @@ var Dashboard = (function () {
         switchSport(sport.id);
       });
 
-      container.insertBefore(btn, addBtn);
+      container.insertBefore(btn, insertRef);
     });
   }
 
   function switchSport(sportId) {
+    if (adView) {
+      adView = false;
+      var adBtn = document.getElementById('btn-ad-candidates');
+      if (adBtn) adBtn.classList.remove('active');
+      document.getElementById('header-pills').style.display = '';
+    }
     if (activeSportId === sportId) return;
 
     activeSportId = sportId;
@@ -255,6 +280,18 @@ var Dashboard = (function () {
       cleanup();
       Importer.deleteSport(sportId).then(function () {
         allSports = allSports.filter(function (s) { return s.id !== sportId; });
+        invalidateAdCache();
+        if (adFilter === sportId) adFilter = 'ALL';
+        if (adView) {
+          // Stay on the Ad view; just re-render with updated sports
+          if (activeSportId === sportId) {
+            activeSportId = null;
+            activeSport = null;
+            resetRenderState();
+          }
+          renderAdView();
+          return;
+        }
         if (activeSportId === sportId) {
           activeSportId = null;
           activeSport = null;
@@ -284,6 +321,12 @@ var Dashboard = (function () {
     if (idx >= 0) allSports[idx] = sportData;
     else allSports.push(sportData);
 
+    invalidateAdCache();
+    if (adView) {
+      renderAdView();
+      return;
+    }
+
     // If we're refreshing the currently-active sport, force a rebuild
     // (switchSport short-circuits when the id matches).
     if (activeSportId === sportData.id) {
@@ -306,6 +349,12 @@ var Dashboard = (function () {
       if (idx >= 0) allSports[idx] = sportData;
       else allSports.push(sportData);
     });
+
+    invalidateAdCache();
+    if (adView) {
+      renderAdView();
+      return;
+    }
 
     var target = sportDataArray[0];
     var stillActive = activeSportId && allSports.some(function (s) { return s.id === activeSportId; });
@@ -1003,6 +1052,235 @@ var Dashboard = (function () {
   }
 
   // ══════════════════════════════════════════════
+  // AD CANDIDATES (cross-sport)
+  // ══════════════════════════════════════════════
+
+  function computeAdCandidatesForAllSports() {
+    if (adCache) return adCache;
+    var out = {};
+    allSports.forEach(function (sport) {
+      // Older sports imported before swaps were persisted will have no
+      // swap rows — surface a friendly message rather than throwing.
+      if (!sport.swaps || !sport.swaps.length) {
+        out[sport.id] = { needsReimport: true, list: [] };
+        return;
+      }
+      var list = Insights.computeAdCandidates(sport.sellers, sport.swaps, {
+        numWeeks: sport.numWeeks,
+        limit: 20
+      });
+      out[sport.id] = { needsReimport: false, list: list };
+    });
+    adCache = out;
+    return adCache;
+  }
+
+  function invalidateAdCache() { adCache = null; }
+
+  function renderAdChips() {
+    var row = document.getElementById('ad-chip-row');
+    if (!row) return;
+    row.innerHTML = '';
+
+    var allBtn = document.createElement('button');
+    allBtn.className = 'ad-chip all' + (adFilter === 'ALL' ? ' active' : '');
+    allBtn.textContent = 'ALL SPORTS';
+    allBtn.onclick = function () { adFilter = 'ALL'; renderAdView(); };
+    row.appendChild(allBtn);
+
+    allSports.forEach(function (sport) {
+      var chip = document.createElement('button');
+      chip.className = 'ad-chip' + (adFilter === sport.id ? ' active' : '');
+      chip.style.setProperty('--chip-color', sportColor(sport));
+      chip.innerHTML = sportIcon(sport.name) + ' ' + escapeHtml(sport.name);
+      chip.onclick = function () { adFilter = sport.id; renderAdView(); };
+      row.appendChild(chip);
+    });
+  }
+
+  function adSubBar(label, val) {
+    var pct = Math.max(0, Math.min(1, val || 0)) * 100;
+    return '<div class="ad-sub">' +
+      '<div class="ad-sub-label">' + label + '</div>' +
+      '<div class="ad-sub-track"><div class="ad-sub-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+      '<div class="ad-sub-val">' + (val || 0).toFixed(2) + '</div>' +
+      '</div>';
+  }
+
+  function adCard(cand, sport) {
+    var color = sportColor(sport);
+    var subs = cand.subscores;
+    var st = cand.stats;
+
+    var subBars =
+      adSubBar('Premium-in-Cat', subs.premiumInCategory) +
+      adSubBar('Niche', subs.niche) +
+      adSubBar('Premium', subs.premium) +
+      adSubBar('Depth', subs.depth) +
+      adSubBar('Individual', subs.individual) +
+      adSubBar('Condition', subs.condition);
+
+    var badges = '';
+    if (cand.pro_plus_seller) badges += '<span class="ad-tag pro-plus">PRO+</span>';
+    else if (cand.pro_seller) badges += '<span class="ad-tag pro">PRO</span>';
+    if (cand.power_seller) badges += '<span class="ad-tag power">POWER</span>';
+
+    var ratioStr = (st.medianPremiumRatio || 0).toFixed(1) + 'x';
+    var stateStr = cand.ship_from_state ? ' · ' + escapeHtml(cand.ship_from_state) : '';
+
+    var topCats = (st.topCategories || []).map(function (tc) {
+      return '<div class="ad-topcat">' +
+        '<span class="ad-topcat-name">' + escapeHtml(fmtCat(tc.cat)) + '</span>' +
+        '<span class="ad-topcat-prices">' +
+        fmtMoney(tc.sellerMedianAOV) + ' vs ' + fmtMoney(tc.categoryMedianAOV) +
+        '</span></div>';
+    }).join('');
+
+    return '<div class="ad-card" data-sport-id="' + escapeHtml(sport.id) + '">' +
+      '<div class="ad-card-top">' +
+        '<span class="ad-sport-badge" style="background:' + color + '22;color:' + color + ';border-color:' + color + '">' +
+          sportIcon(sport.name) + ' ' + escapeHtml(sport.name) +
+        '</span>' +
+        '<div class="ad-score" style="color:' + color + '">' + (cand.adScore || 0).toFixed(2) + '</div>' +
+      '</div>' +
+      '<div class="ad-id-row">' +
+        '<a class="ad-seller-id" href="' + adminUrl(cand.seller_id) + '" target="_blank" onclick="event.stopPropagation()">' +
+          escapeHtml(String(cand.seller_id)) +
+        '</a>' +
+        '<span class="ad-rank">#' + cand.gmv_rank + stateStr + '</span>' +
+      '</div>' +
+      (badges ? '<div class="ad-tags">' + badges + '</div>' : '') +
+      '<div class="ad-headline">' +
+        '<span class="ad-ratio">' + ratioStr + '</span> category median · ' +
+        fmtMoney(st.medianAOV) + ' median AOV · ' +
+        st.swapCount + ' swaps · ' +
+        st.activeWeeks + ' active wks' +
+      '</div>' +
+      '<div class="ad-subs">' + subBars + '</div>' +
+      (topCats ? '<div class="ad-topcats">' + topCats + '</div>' : '') +
+      '</div>';
+  }
+
+  function renderAdView() {
+    var resultsEl = document.getElementById('ad-results');
+    if (!resultsEl) return;
+
+    renderAdChips();
+
+    if (!allSports.length) {
+      resultsEl.innerHTML = '<div class="ad-empty">No sports imported yet — use the <strong>+</strong> tab to import data.</div>';
+      return;
+    }
+
+    var perSport = computeAdCandidatesForAllSports();
+
+    var sportsToRender = adFilter === 'ALL'
+      ? allSports.slice()
+      : allSports.filter(function (s) { return s.id === adFilter; });
+
+    // Build entries: { cand, sport } for sorting/interleaving
+    var entries = [];
+    var emptyMessages = [];
+    var reimportSports = [];
+
+    sportsToRender.forEach(function (sport) {
+      var bucket = perSport[sport.id];
+      if (!bucket) return;
+      if (bucket.needsReimport) {
+        reimportSports.push(sport);
+        return;
+      }
+      if (!bucket.list.length) {
+        emptyMessages.push('<div class="ad-empty-row">No candidates in <strong>' +
+          escapeHtml(sport.name) + '</strong> — try importing more recent data.</div>');
+        return;
+      }
+      bucket.list.forEach(function (c) { entries.push({ cand: c, sport: sport }); });
+    });
+
+    // Sort interleaved (ALL sports view) by adScore desc
+    entries.sort(function (a, b) { return b.cand.adScore - a.cand.adScore; });
+
+    var html = '';
+
+    if (reimportSports.length) {
+      html += '<div class="ad-reimport-banner">' +
+        'These sports were imported before per-swap data was persisted: ' +
+        reimportSports.map(function (s) { return '<strong>' + escapeHtml(s.name) + '</strong>'; }).join(', ') +
+        '. Re-sync or re-import to see them here.' +
+        '</div>';
+    }
+
+    if (entries.length) {
+      html += '<div class="ad-grid">' + entries.map(function (e) { return adCard(e.cand, e.sport); }).join('') + '</div>';
+    } else if (!reimportSports.length) {
+      html += '<div class="ad-empty">No ad candidates to show yet.</div>';
+    }
+
+    html += emptyMessages.join('');
+
+    resultsEl.innerHTML = html;
+
+    // Card click → leave Ad view and switch to that seller's sport
+    resultsEl.querySelectorAll('.ad-card').forEach(function (card) {
+      card.addEventListener('click', function () {
+        var sportId = card.getAttribute('data-sport-id');
+        if (!sportId) return;
+        adView = false;
+        var btn = document.getElementById('btn-ad-candidates');
+        if (btn) btn.classList.remove('active');
+        document.getElementById('header-pills').style.display = '';
+        if (activeSportId === sportId) {
+          // Same sport already active under the hood — just re-show the dashboard
+          showDashboard();
+          switchDashTab(activeDashTab);
+          renderSportTabs();
+          updateHeader();
+        } else {
+          activeSportId = null; // force switchSport to run
+          switchSport(sportId);
+        }
+      });
+    });
+  }
+
+  function showAdCandidates(toggle) {
+    if (toggle === false) {
+      // Leaving the Ad view: restore the active sport (or empty state)
+      adView = false;
+      var btn = document.getElementById('btn-ad-candidates');
+      if (btn) btn.classList.remove('active');
+      if (activeSport) {
+        showDashboard();
+        switchDashTab(activeDashTab);
+      } else {
+        showEmptyState();
+      }
+      return false;
+    }
+
+    adView = true;
+    // Visually deactivate sport tabs
+    document.querySelectorAll('.sport-tab').forEach(function (t) { t.classList.remove('active'); });
+    var btn = document.getElementById('btn-ad-candidates');
+    if (btn) btn.classList.add('active');
+
+    // Hide per-sport tab strip + empty state, show only the Ad panel
+    document.getElementById('dashboard-tabs').style.display = 'none';
+    document.getElementById('panel-empty').classList.remove('active');
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+    document.getElementById('panel-ad-candidates').classList.add('active');
+
+    // Update header
+    document.getElementById('header-logo').textContent = 'Ad Candidates';
+    document.getElementById('header-subtitle').textContent = 'Cross-sport · Premium / hard-to-find inventory';
+    document.getElementById('header-pills').style.display = 'none';
+
+    renderAdView();
+    return true;
+  }
+
+  // ══════════════════════════════════════════════
   // METABASE SYNC UI
   // ══════════════════════════════════════════════
 
@@ -1219,6 +1497,10 @@ var Dashboard = (function () {
       });
     });
 
+    // Wire cross-sport Ad Candidates tab
+    var adBtn = document.getElementById('btn-ad-candidates');
+    if (adBtn) adBtn.addEventListener('click', function () { showAdCandidates(true); });
+
     // Wire insight sub-tabs
     document.querySelectorAll('#insights-tabs .ins-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
@@ -1261,7 +1543,8 @@ var Dashboard = (function () {
     resetMapSettings: resetMapSettings,
     switchInsight: switchInsight,
     toggleTradeIn: toggleTradeIn,
-    toggleBuyersSort: toggleBuyersSort
+    toggleBuyersSort: toggleBuyersSort,
+    switchSport: switchSport
   };
 })();
 

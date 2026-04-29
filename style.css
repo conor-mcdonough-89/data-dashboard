@@ -1609,6 +1609,291 @@ td:first-child { text-align: left; }
   color: var(--accent);
 }
 
+/* ─── Ad Candidates tab + view ─── */
+.sport-tab-special {
+  padding: 10px 16px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-family: 'DM Mono', monospace;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all .2s;
+}
+
+.sport-tab-special:hover { color: var(--text); }
+
+.sport-tab-special.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.sport-tab-special .ad-tab-icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.ad-explainer {
+  margin-bottom: 18px;
+  max-width: 720px;
+}
+
+.ad-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.ad-chip {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 6px 14px;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all .15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --chip-color: var(--muted);
+}
+
+.ad-chip:hover {
+  border-color: var(--chip-color);
+  color: var(--text);
+}
+
+.ad-chip.active {
+  background: color-mix(in srgb, var(--chip-color) 18%, transparent);
+  border-color: var(--chip-color);
+  color: var(--chip-color);
+}
+
+.ad-chip.all {
+  --chip-color: var(--accent2);
+}
+
+.ad-chip.all.active {
+  background: rgba(74,143,232,0.18);
+}
+
+.ad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .ad-grid { grid-template-columns: 1fr; }
+}
+
+.ad-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  cursor: pointer;
+  transition: border-color .2s, transform .15s;
+}
+
+.ad-card:hover {
+  border-color: #3a4060;
+  transform: translateY(-1px);
+}
+
+.ad-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.ad-sport-badge {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ad-score {
+  font-family: 'DM Mono', monospace;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+.ad-id-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.ad-seller-id {
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent2);
+  text-decoration: none;
+}
+
+.ad-seller-id:hover { color: var(--accent); }
+
+.ad-rank {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ad-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.ad-tag {
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--muted);
+}
+
+.ad-tag.pro { color: var(--accent2); border-color: var(--accent2); }
+.ad-tag.pro-plus { color: var(--accent); border-color: var(--accent); }
+.ad-tag.power { color: var(--green); border-color: var(--green); }
+
+.ad-headline {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.ad-ratio {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ad-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.ad-sub {
+  display: grid;
+  grid-template-columns: 96px 1fr 36px;
+  align-items: center;
+  gap: 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+}
+
+.ad-sub-label {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.ad-sub-track {
+  height: 6px;
+  background: rgba(232,200,74,0.12);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ad-sub-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width .4s;
+}
+
+.ad-sub-val {
+  color: var(--text);
+  text-align: right;
+  font-weight: 500;
+}
+
+.ad-topcats {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ad-topcat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+}
+
+.ad-topcat-name {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ad-topcat-prices {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ad-empty,
+.ad-empty-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 20px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 12px;
+}
+
+.ad-reimport-banner {
+  background: rgba(232,200,74,0.06);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--text);
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+
 /* ─── Auth-mode toggle (Username vs API Key) ─── */
 .auth-mode-toggle {
   display: inline-flex;
