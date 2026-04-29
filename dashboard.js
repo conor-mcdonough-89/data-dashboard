@@ -1118,7 +1118,7 @@ var Dashboard = (function () {
       adSubBar('Premium', subs.premium) +
       adSubBar('Depth', subs.depth) +
       adSubBar('Individual', subs.individual) +
-      adSubBar('Condition', subs.condition);
+      adSubBar('Diversity', subs.diversity);
 
     var badges = '';
     if (cand.pro_plus_seller) badges += '<span class="ad-tag pro-plus">PRO+</span>';
@@ -1129,10 +1129,13 @@ var Dashboard = (function () {
     var stateStr = cand.ship_from_state ? ' · ' + escapeHtml(cand.ship_from_state) : '';
 
     var topCats = (st.topCategories || []).map(function (tc) {
+      var condTag = tc.dominantCondition
+        ? '<span class="ad-topcat-cond">' + escapeHtml(tc.dominantCondition) + '</span>'
+        : '';
       return '<div class="ad-topcat">' +
-        '<span class="ad-topcat-name">' + escapeHtml(fmtCat(tc.cat)) + '</span>' +
+        '<span class="ad-topcat-name">' + escapeHtml(fmtCat(tc.cat)) + condTag + '</span>' +
         '<span class="ad-topcat-prices">' +
-        fmtMoney(tc.sellerMedianAOV) + ' vs ' + fmtMoney(tc.categoryMedianAOV) +
+        fmtMoney(tc.sellerMedianAOV) + ' vs ' + fmtMoney(tc.pairMedianAOV) +
         '</span></div>';
     }).join('');
 
@@ -1151,10 +1154,11 @@ var Dashboard = (function () {
       '</div>' +
       (badges ? '<div class="ad-tags">' + badges + '</div>' : '') +
       '<div class="ad-headline">' +
-        '<span class="ad-ratio">' + ratioStr + '</span> category median · ' +
+        '<span class="ad-ratio">' + ratioStr + '</span> for-condition median · ' +
         fmtMoney(st.medianAOV) + ' median AOV · ' +
         st.swapCount + ' swaps · ' +
-        st.activeWeeks + ' active wks' +
+        st.activeWeeks + ' active wks · ' +
+        st.uniqueCategories + ' cats' +
       '</div>' +
       '<div class="ad-subs">' + subBars + '</div>' +
       (topCats ? '<div class="ad-topcats">' + topCats + '</div>' : '') +
