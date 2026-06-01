@@ -11,6 +11,7 @@ var Dashboard = (function () {
   var activeSportId = null;  // current sport id
   var activeSport = null;    // current sportData reference
   var adView = false;        // true when the cross-sport Ad Candidates tab is active
+  var aoisView = false;      // true when the AOIS Trade-In tab is active
   var adCache = null;        // { sportId: candidatesArray } cached per session
   var adFilter = 'ALL';      // active sport filter chip ('ALL' or sportId)
 
@@ -147,6 +148,7 @@ var Dashboard = (function () {
       if (adBtn) adBtn.classList.remove('active');
       document.getElementById('header-pills').style.display = '';
     }
+    if (aoisView) deactivateAois();
     if (activeSportId === sportId) return;
 
     activeSportId = sportId;
@@ -1264,6 +1266,7 @@ var Dashboard = (function () {
     }
 
     adView = true;
+    if (aoisView) deactivateAois();
     // Visually deactivate sport tabs
     document.querySelectorAll('.sport-tab').forEach(function (t) { t.classList.remove('active'); });
     var btn = document.getElementById('btn-ad-candidates');
@@ -1282,6 +1285,48 @@ var Dashboard = (function () {
 
     renderAdView();
     return true;
+  }
+
+  // ══════════════════════════════════════════════
+  // AOIS TRADE-IN TAB (self-contained, see aois.js)
+  // ══════════════════════════════════════════════
+  function deactivateAois() {
+    aoisView = false;
+    var t = document.getElementById('aois-toggle');
+    if (t) t.checked = false;
+    document.getElementById('header-pills').style.display = '';
+  }
+
+  function showAOIS() {
+    if (adView) {
+      adView = false;
+      var ab = document.getElementById('btn-ad-candidates');
+      if (ab) ab.classList.remove('active');
+    }
+    aoisView = true;
+    var tog = document.getElementById('aois-toggle');
+    if (tog) tog.checked = true;
+    document.querySelectorAll('.sport-tab').forEach(function (t) { t.classList.remove('active'); });
+
+    document.getElementById('dashboard-tabs').style.display = 'none';
+    document.getElementById('panel-empty').classList.remove('active');
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+    document.getElementById('panel-aois').classList.add('active');
+
+    document.getElementById('header-logo').textContent = 'AOIS Trade-In';
+    document.getElementById('header-subtitle').textContent = 'DSG · in-store bat trade-in program';
+    document.getElementById('header-pills').style.display = 'none';
+
+    if (typeof AOIS !== 'undefined') AOIS.show();
+  }
+
+  // Footer switch: on → AOIS view; off → back to the seller dashboard.
+  function toggleAOIS(on) {
+    if (on) { showAOIS(); return; }
+    deactivateAois();
+    if (activeSport) { showDashboard(); switchDashTab(activeDashTab); }
+    else { showEmptyState(); }
+    updateHeader();
   }
 
   // ══════════════════════════════════════════════
@@ -1504,6 +1549,10 @@ var Dashboard = (function () {
     // Wire cross-sport Ad Candidates tab
     var adBtn = document.getElementById('btn-ad-candidates');
     if (adBtn) adBtn.addEventListener('click', function () { showAdCandidates(true); });
+
+    // Wire AOIS Trade-In footer toggle
+    var aoisToggle = document.getElementById('aois-toggle');
+    if (aoisToggle) aoisToggle.addEventListener('change', function () { toggleAOIS(aoisToggle.checked); });
 
     // Wire insight sub-tabs
     document.querySelectorAll('#insights-tabs .ins-tab').forEach(function (tab) {

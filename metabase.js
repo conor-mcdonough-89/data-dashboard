@@ -407,6 +407,14 @@ var Metabase = (function () {
     });
   }
 
+  // Generic native-SQL runner for other tabs (e.g. AOIS Trade-In).
+  // Uses the unbounded /api/dataset/json path → array of objects keyed by
+  // column name, so it handles result sets of any size. Runs against the
+  // configured database id (same BigQuery warehouse as the seller queries).
+  function query(sql) {
+    return runQueryUnbounded(sql);
+  }
+
   return {
     CATEGORIES: CATEGORIES,
     getConfig: getConfig,
@@ -416,6 +424,7 @@ var Metabase = (function () {
     clearSession: clearSession,
     fetchCategoryData: fetchCategoryData,
     syncCategory: syncCategory,
-    syncAll: syncAll
+    syncAll: syncAll,
+    query: query
   };
 })();

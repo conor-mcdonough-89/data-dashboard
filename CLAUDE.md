@@ -22,6 +22,9 @@ Vanilla HTML/CSS/JS, no build step, no framework. Libraries loaded from CDN: **L
 | `vercel.json` | Single rewrite: `/api/metabase/:path*` → `/api/metabase-proxy?p=:path*`. |
 | `server.js` | Zero-dependency Node fallback for self-hosting (serves static files + same proxy). Not used on Vercel. |
 | `package.json` | No deps. `npm start` runs `server.js`. Requires Node ≥18. |
+| `aois.js` / `aois.css` | **AOIS Trade-In view** (self-contained, opened by the footer toggle). `AOIS.show()` renders into `#panel-aois`; CSS scoped under `.aois-root` (own light theme). D3 + TopoJSON (CDN) bubble map. |
+| `aois-data.js` / `aois-stores.js` / `aois-states.js` / `aois-testgroup.js` | Bundled snapshot for the AOIS tab (`window.__AOIS_DATA__` / `__AOIS_STORES__` / `__AOIS_STATES__` / `__AOIS_TG__`). Initial render before a live Sync. |
+| `api/meta-insights.js` | Vercel Edge function: returns the Meta-ads test group (spend + leads per ad set) from `META_ACCESS_TOKEN`. |
 
 ## Data model
 
@@ -73,6 +76,11 @@ Vanilla HTML/CSS/JS, no build step, no framework. Libraries loaded from CDN: **L
 2. Vercel → Project → Settings → Environment Variables → set **`METABASE_URL`** to the Metabase host (e.g. `https://metabase.example.com`). Apply to Production and Preview.
 3. Redeploy so the env var is live.
 4. The Edge function at `api/metabase-proxy.js` handles `/api/metabase/*` via the rewrite in `vercel.json`.
+5. **(Optional, for the AOIS tab's live Meta test group)** set **`META_ACCESS_TOKEN`** (Graph API
+   token with `ads_read`), and optionally `META_ACCOUNT_ID` (default `3633431400016059`) and
+   `META_ADSET_FILTER` (default `AOIS - Bats`). `api/meta-insights.js` reads these. Without the
+   token the AOIS tab still works (trade-ins + bundled test-group snapshot); the live Meta refresh
+   just returns an empty/error payload and the snapshot is kept.
 
 ### Self-host
 
@@ -81,6 +89,29 @@ METABASE_URL=https://metabase.example.com PORT=8080 npm start
 ```
 
 `server.js` serves the static files and proxies `/api/metabase/*` to `METABASE_URL`. Same browser config works against either host.
+
+## AOIS Trade-In tab
+
+A **footer toggle** (`#aois-toggle`, in the fixed `#app-footer`) switches the whole view to
+`#panel-aois`, separate from the per-sport seller dashboard. Shows DSG **Always-On in-store bat trade-ins**: KPI row, US bubble map (D3
+AlbersUSA, by store city), monthly trend, store leaderboard, latest trade-ins, and a **live
+Meta-ads test group**. Self-contained in `aois.js` (module `AOIS`), styled by `aois.css`
+(scoped under `.aois-root`, its own light theme — does not touch the app's dark theme).
+
+- **Initial render** uses the bundled snapshot (`aois-*.js`). **Sync** (button in the panel)
+  pulls live: trade-ins via `Metabase.query(sql)` (the same proxy/auth/DB as the seller tabs —
+  `datawarehouse.trade_in_quotes` + `item_importer.public_quote_listing` for $ values live in the
+  same BigQuery db as `rails.exports_swaps`), and the Meta test group via `/api/meta-insights`.
+- **Trade-in definition:** `partner LIKE 'DICK%'`, `event_type='AOIS_PROGRAM'`,
+  `quote_status='COMPLETED'`, `listing_status IN ('accepted','audited')`; rows de-duplicated;
+  $ = `cash_offer_amount` (DSG credit) / `latest_cash_offer_amount` (SLS). Store # parsed from
+  `event_name`; geocoded to city centroids (bundled in `aois-stores.js`).
+- **Test group** ad-set names carry store #s (one ad set covers two stores). Trade-ins are
+  credited **post-launch only** (per ad set's start, via its own "since" control), independent of
+  the page date filter. Incremental lift = TBD.
+- `dashboard.js`: the footer switch calls `toggleAOIS(on)` → `showAOIS()` / `deactivateAois()`;
+  toggling off returns to the active sport (or empty state). Switching to any sport / Ad Candidates
+  also clears it.
 
 ## Categories
 

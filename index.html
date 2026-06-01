@@ -9,7 +9,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <!-- AOIS Trade-In tab uses D3 + TopoJSON for its bubble map -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="aois.css">
 </head>
 <body>
 
@@ -143,6 +147,9 @@
     <div class="ad-chip-row" id="ad-chip-row"></div>
     <div id="ad-results"></div>
   </div>
+
+  <!-- AOIS TRADE-IN PANEL (self-contained; rendered by aois.js) -->
+  <div class="panel" id="panel-aois"></div>
 
   <!-- INSIGHTS PANEL -->
   <div class="panel" id="panel-trending">
@@ -322,12 +329,29 @@
   </div>
 </div>
 
+<!-- ═══ App Footer — AOIS Trade-In toggle ═══ -->
+<div class="app-footer" id="app-footer">
+  <span class="app-footer-brand">SidelineSwap · Data</span>
+  <label class="aois-switch" title="Toggle the DSG Always-On trade-in dashboard">
+    <input type="checkbox" id="aois-toggle">
+    <span class="aois-switch-track"><span class="aois-switch-thumb"></span></span>
+    <span class="aois-switch-label">AOIS Trade-In Dashboard</span>
+  </label>
+</div>
+
 <!-- ═══ Scripts ═══ -->
 <script src="geocoder.js"></script>
 <script src="insights.js"></script>
 <script src="importer.js"></script>
 <script src="metabase.js"></script>
 <script src="dashboard.js"></script>
+
+<!-- AOIS Trade-In tab: bundled snapshot data + module -->
+<script src="aois-states.js"></script>
+<script src="aois-stores.js"></script>
+<script src="aois-data.js"></script>
+<script src="aois-testgroup.js"></script>
+<script src="aois.js"></script>
 
 <script>
 (function () {

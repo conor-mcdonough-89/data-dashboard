@@ -1,0 +1,124 @@
+/* ═══════════════════════════════════════════════════════════════
+   AOIS Trade-In tab — self-contained light theme.
+   Every rule is scoped under .aois-root so it can't leak into (or
+   inherit from) the app's dark theme. CSS variables live on
+   .aois-root for the same reason.
+   ═══════════════════════════════════════════════════════════════ */
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
+
+.aois-root{
+  --primary:oklch(0.33 0.03 165.34); --primary-foreground:oklch(1 0 0);
+  --secondary:oklch(0.88 0.02 166.56); --secondary-foreground:oklch(0.22 0.01 254.08);
+  --background:oklch(0.99 0.004 165); --foreground:oklch(0.22 0.01 254.08);
+  --card:oklch(1 0 0); --muted:oklch(0.97 0 0); --muted-foreground:oklch(0.56 0 0);
+  --destructive:oklch(0.64 0.19 24.23);
+  --border:oklch(0.88 0.02 166.56); --ring:oklch(0.73 0.18 155.14);
+  --chart-1:oklch(0.73 0.18 155.14); --chart-2:oklch(0.41 0.10 156.70);
+  --chart-3:oklch(0.56 0.17 252.99); --chart-4:oklch(0.83 0.17 81.03);
+  --chart-5:oklch(0.77 0.17 65.36);
+  --radius:0.5rem;
+  --shadow:0 1px 2px 0 rgb(0 0 0/.05),0 1px 2px -1px rgb(0 0 0/.05);
+  --shadow-md:0 2px 4px -1px rgb(0 0 0/.06),0 1px 2px -1px rgb(0 0 0/.05);
+  --font-sans:'Roboto',system-ui,-apple-system,sans-serif;
+  font-family:var(--font-sans); color:var(--foreground); font-size:14px; line-height:1.45;
+  background:var(--muted); display:block; -webkit-font-smoothing:antialiased;
+  margin:-24px; padding:0; min-height:60vh;        /* bleed over the app's content padding */
+}
+.aois-root *{box-sizing:border-box}
+.aois-root .aois-head{background:var(--primary);color:var(--primary-foreground);
+  padding:14px 22px;display:flex;align-items:center;gap:18px}
+.aois-root .aois-head h1{font-size:18px;font-weight:700;letter-spacing:-.01em;margin:0}
+.aois-root .aois-head p{margin:2px 0 0;font-size:12.5px;opacity:.82;font-weight:400}
+.aois-root .aois-head .spacer{flex:1}
+.aois-root .synced{font-size:12px;opacity:.85;text-align:right;line-height:1.3}
+.aois-root .synced b{font-weight:500}
+.aois-root .aois-sync{font-family:inherit;font-size:13px;font-weight:500;cursor:pointer;
+  color:var(--primary);background:var(--primary-foreground);border:0;padding:9px 16px;
+  border-radius:var(--radius);display:inline-flex;align-items:center;gap:7px;box-shadow:var(--shadow)}
+.aois-root .aois-sync:hover{background:var(--secondary)}
+.aois-root .aois-sync:disabled{opacity:.6;cursor:default}
+.aois-root .aois-sync .dot{width:8px;height:8px;border-radius:999px;background:var(--chart-1)}
+.aois-root .aois-sync.busy .dot{animation:aois-pulse 1s infinite}
+@keyframes aois-pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.aois-root .container{max-width:1340px;margin:0 auto;padding:22px}
+.aois-root .filterbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.aois-root .segmented{display:inline-flex;background:var(--card);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+.aois-root .segmented button{font-family:inherit;font-size:12.5px;font-weight:500;border:0;
+  background:transparent;color:var(--muted-foreground);padding:8px 13px;cursor:pointer;
+  border-right:1px solid var(--border)}
+.aois-root .segmented button:last-child{border-right:0}
+.aois-root .segmented button.active{background:var(--primary);color:var(--primary-foreground)}
+.aois-root .daterange{display:inline-flex;align-items:center;gap:8px;background:var(--card);
+  border:1px solid var(--border);border-radius:var(--radius);padding:5px 11px;box-shadow:var(--shadow)}
+.aois-root .daterange input[type=date]{font-family:inherit;font-size:12.5px;border:1px solid var(--border);
+  border-radius:6px;padding:5px 8px;color:var(--foreground);background:var(--card)}
+.aois-root .daterange input[type=date]:focus{outline:2px solid var(--ring);outline-offset:0;border-color:var(--ring)}
+.aois-root .drlabel{font-size:12px;color:var(--muted-foreground);font-weight:500}
+.aois-root .pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;
+  background:var(--secondary);color:var(--secondary-foreground);padding:5px 11px;border-radius:999px}
+.aois-root .pill .sq{width:8px;height:8px;border-radius:2px;background:var(--primary)}
+.aois-root .muted{color:var(--muted-foreground)}
+.aois-root .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:14px;margin-bottom:18px}
+.aois-root .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.aois-root .kpi{padding:16px 18px}
+.aois-root .kpi .label{font-size:12px;font-weight:500;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:.03em}
+.aois-root .kpi .value{font-size:30px;font-weight:700;letter-spacing:-.02em;margin-top:6px}
+.aois-root .kpi .sub{font-size:12px;color:var(--muted-foreground);margin-top:3px}
+.aois-root .kpi.accent .value{color:var(--primary)}
+.aois-root .row2{display:grid;grid-template-columns:1.85fr 1fr;gap:14px;margin-bottom:18px}
+.aois-root .panel-h{display:flex;align-items:baseline;justify-content:space-between;padding:15px 18px 0}
+.aois-root .panel-h h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.aois-root .panel-h .hint{font-size:12px;color:var(--muted-foreground)}
+.aois-root .map-wrap{position:relative;padding:8px 8px 14px}
+.aois-root svg{display:block;width:100%;height:auto}
+.aois-root .state{fill:var(--muted);stroke:var(--border);stroke-width:.75}
+.aois-root .bubble{fill:var(--chart-1);fill-opacity:.55;stroke:var(--chart-2);stroke-width:1}
+.aois-root .bubble.hl{fill:var(--chart-4);fill-opacity:.85;stroke:var(--chart-5)}
+.aois-root .legend text{font-size:11px;fill:var(--muted-foreground)}
+.aois-root .legend circle{fill:none;stroke:var(--muted-foreground);stroke-width:1}
+.aois-root .tooltip{position:absolute;pointer-events:none;background:var(--primary);
+  color:var(--primary-foreground);padding:8px 11px;border-radius:var(--radius);font-size:12px;
+  box-shadow:var(--shadow-md);opacity:0;transition:opacity .1s;z-index:20;max-width:220px}
+.aois-root .tooltip b{font-weight:700}
+.aois-root .tooltip .k{opacity:.8}
+.aois-root .note{font-size:12px;color:var(--muted-foreground);padding:0 18px 14px}
+.aois-root .trend-wrap{padding:6px 12px 14px}
+.aois-root .axis text{font-size:10.5px;fill:var(--muted-foreground)}
+.aois-root .axis path,.aois-root .axis line{stroke:var(--border)}
+.aois-root .barT{fill:var(--chart-1)}
+.aois-root .barT.dim{fill:var(--chart-1);fill-opacity:.25}
+.aois-root .lineB{fill:none;stroke:var(--chart-3);stroke-width:2}
+.aois-root table{border-collapse:collapse;width:100%;font-size:13px}
+.aois-root thead th{position:sticky;top:0;background:var(--card);text-align:left;font-size:11.5px;
+  font-weight:600;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:.03em;
+  padding:9px 14px;border-bottom:1px solid var(--border);cursor:pointer;white-space:nowrap;user-select:none}
+.aois-root thead th.num,.aois-root tbody td.num,.aois-root tfoot td.num{text-align:right;font-variant-numeric:tabular-nums}
+.aois-root thead th .arr{opacity:.5;font-size:9px}
+.aois-root tbody td{padding:9px 14px;border-bottom:1px solid var(--muted)}
+.aois-root tbody tr:hover{background:var(--muted)}
+.aois-root tbody tr.hl{background:color-mix(in oklch,var(--secondary) 55%,white)}
+.aois-root tfoot td{padding:10px 14px;border-top:2px solid var(--border)}
+.aois-root .rankcell,.aois-root .idcell{color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.aois-root .scroll{max-height:430px;overflow:auto}
+.aois-root .lb-tools{display:flex;gap:10px;align-items:center;padding:13px 18px 8px}
+.aois-root .lb-tools input{font-family:inherit;font-size:13px;padding:8px 12px;border-radius:var(--radius);
+  border:1px solid var(--border);width:240px;background:var(--card);color:var(--foreground)}
+.aois-root .lb-tools input:focus{outline:2px solid var(--ring);outline-offset:0;border-color:var(--ring)}
+.aois-root .badge{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;
+  padding:3px 9px;border-radius:999px;background:var(--chart-4);color:oklch(0.30 0.06 80)}
+.aois-root .badge.live{background:var(--chart-1);color:#fff}
+.aois-root .tgsince{font-family:inherit;font-size:12px;padding:3px 7px;border:1px solid var(--border);
+  border-radius:6px;color:var(--foreground);background:var(--card)}
+.aois-root .tgsince:focus{outline:2px solid var(--ring);outline-offset:0;border-color:var(--ring)}
+.aois-root .tbd{font-size:11px;font-weight:600;color:var(--muted-foreground);background:var(--muted);
+  border:1px dashed var(--border);padding:2px 8px;border-radius:999px;cursor:help}
+.aois-root .testnote{font-size:12.5px;color:var(--muted-foreground);padding:4px 18px 16px;line-height:1.5}
+.aois-root .testnote code{background:var(--muted);padding:1px 5px;border-radius:4px;font-size:11.5px}
+.aois-root .aois-footer{max-width:1340px;margin:0 auto;padding:6px 22px 40px;font-size:11.5px;color:var(--muted-foreground)}
+.aois-root .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--primary);
+  color:var(--primary-foreground);padding:11px 18px;border-radius:var(--radius);box-shadow:var(--shadow-md);
+  font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:1000}
+.aois-root .toast.show{opacity:1}
+.aois-root .toast.err{background:var(--destructive)}
+@media(max-width:920px){.aois-root .row2{grid-template-columns:1fr}}
