@@ -41,6 +41,14 @@
     </svg>
     Ad Candidates
   </button>
+  <button class="sport-tab-special" id="btn-combined-map" title="Combined multi-sport map">
+    <svg class="ad-tab-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+      <line x1="8" y1="2" x2="8" y2="18"></line>
+      <line x1="16" y1="6" x2="16" y2="22"></line>
+    </svg>
+    Combined Map
+  </button>
   <button class="sport-tab-add" id="btn-add-sport" title="Import new sport">+</button>
 </div>
 
@@ -142,6 +150,26 @@
     </p>
     <div class="ad-chip-row" id="ad-chip-row"></div>
     <div id="ad-results"></div>
+  </div>
+
+  <!-- COMBINED MAP PANEL (cross-sport) -->
+  <div class="panel" id="panel-combined-map">
+    <div class="section-title">Combined Seller Map</div>
+    <p style="font-size:12px;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:12px;">
+      Toggle sports below &middot; Each sport is a different color &middot; Bubble size = Total GMV &middot; Click pin to freeze panel
+    </p>
+    <div class="combined-toggle-row" id="combined-toggle-row"></div>
+    <div id="combined-map-container">
+      <div id="combined-leaflet-map"></div>
+      <div class="map-tooltip" id="combined-map-tooltip">
+        <div class="tt-header">
+          <span class="tt-title" id="combined-tt-title"></span>
+          <button class="tt-close" onclick="Dashboard.unpinCombinedTooltip()">&times;</button>
+        </div>
+        <div id="combined-tt-body"></div>
+      </div>
+      <div class="map-zoom-hint">scroll to zoom &middot; drag to pan</div>
+    </div>
   </div>
 
   <!-- INSIGHTS PANEL -->

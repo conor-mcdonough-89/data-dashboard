@@ -14,6 +14,13 @@ var Dashboard = (function () {
   var adCache = null;        // { sportId: candidatesArray } cached per session
   var adFilter = 'ALL';      // active sport filter chip ('ALL' or sportId)
 
+  // Combined (cross-sport) map state
+  var combinedView = false;          // true when the Combined Map tab is active
+  var combinedMap = null;            // Leaflet instance for the combined map
+  var combinedMarkers = [];          // L.circleMarker objects on the combined map
+  var combinedVisibility = {};       // { sportId: true/false }
+  var combinedTooltipPinned = false;
+
   // Hardcoded sport color map for the Ad Candidates badges
   var SPORT_COLORS = {
     tennis: '#e8c84a',
@@ -23,9 +30,18 @@ var Dashboard = (function () {
     golf: '#a86fd6',
     lacrosse: '#e89a4a'
   };
+  // Fallback palette so sports without a defined color still get distinct hues
+  var FALLBACK_PALETTE = ['#5ad1c8', '#d65a9a', '#9ad64a', '#d6a14a', '#7a8ff0', '#e0e04a'];
+
   function sportColor(sport) {
     var key = (sport.detectedSport || sport.id || '').toLowerCase();
     return SPORT_COLORS[key] || '#6b7280';
+  }
+
+  // Combined-map color: known sports use SPORT_COLORS, others get a palette hue by index
+  function combinedSportColor(sport, idx) {
+    var key = (sport.detectedSport || sport.id || '').toLowerCase();
+    return SPORT_COLORS[key] || FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
   }
 
   // Per-sport rendering state (reset on sport switch)
@@ -146,6 +162,21 @@ var Dashboard = (function () {
       var adBtn = document.getElementById('btn-ad-candidates');
       if (adBtn) adBtn.classList.remove('active');
       document.getElementById('header-pills').style.display = '';
+    }
+    if (combinedView) {
+      combinedView = false;
+      var cmBtnX = document.getElementById('btn-combined-map');
+      if (cmBtnX) cmBtnX.classList.remove('active');
+      document.getElementById('header-pills').style.display = '';
+      // If returning to the already-active sport, the early return below would
+      // skip restoring the dashboard, leaving the combined panel visible.
+      if (activeSportId === sportId && activeSport) {
+        renderSportTabs();
+        updateHeader();
+        showDashboard();
+        switchDashTab(activeDashTab);
+        return;
+      }
     }
     if (activeSportId === sportId) return;
 
@@ -282,6 +313,7 @@ var Dashboard = (function () {
         allSports = allSports.filter(function (s) { return s.id !== sportId; });
         invalidateAdCache();
         if (adFilter === sportId) adFilter = 'ALL';
+        delete combinedVisibility[sportId];
         if (adView) {
           // Stay on the Ad view; just re-render with updated sports
           if (activeSportId === sportId) {
@@ -290,6 +322,18 @@ var Dashboard = (function () {
             resetRenderState();
           }
           renderAdView();
+          return;
+        }
+        if (combinedView) {
+          // Stay on the Combined Map; drop the deleted sport and re-render
+          if (activeSportId === sportId) {
+            activeSportId = null;
+            activeSport = null;
+            resetRenderState();
+          }
+          renderSportTabs();
+          renderCombinedToggles();
+          addCombinedMarkers();
           return;
         }
         if (activeSportId === sportId) {
@@ -326,6 +370,11 @@ var Dashboard = (function () {
       renderAdView();
       return;
     }
+    if (combinedView) {
+      renderCombinedToggles();
+      addCombinedMarkers();
+      return;
+    }
 
     // If we're refreshing the currently-active sport, force a rebuild
     // (switchSport short-circuits when the id matches).
@@ -353,6 +402,11 @@ var Dashboard = (function () {
     invalidateAdCache();
     if (adView) {
       renderAdView();
+      return;
+    }
+    if (combinedView) {
+      renderCombinedToggles();
+      addCombinedMarkers();
       return;
     }
 
@@ -660,6 +714,246 @@ var Dashboard = (function () {
   function toggleBuyersSort() {
     buyersSortAsc = !buyersSortAsc;
     renderInsight('buyers');
+  }
+
+  // ══════════════════════════════════════════════
+  // COMBINED (CROSS-SPORT) MAP
+  // ══════════════════════════════════════════════
+
+  function showCombinedMap(toggle) {
+    if (toggle === false) {
+      // Leaving the Combined Map: restore the active sport (or empty state)
+      combinedView = false;
+      var offBtn = document.getElementById('btn-combined-map');
+      if (offBtn) offBtn.classList.remove('active');
+      document.getElementById('header-pills').style.display = '';
+      if (activeSport) {
+        showDashboard();
+        switchDashTab(activeDashTab);
+      } else {
+        showEmptyState();
+      }
+      return false;
+    }
+
+    combinedView = true;
+    // Default every sport to visible the first time it's seen
+    allSports.forEach(function (s) {
+      if (!(s.id in combinedVisibility)) combinedVisibility[s.id] = true;
+    });
+
+    // Visually deactivate sport tabs + the Ad Candidates tab
+    document.querySelectorAll('.sport-tab').forEach(function (t) { t.classList.remove('active'); });
+    var adBtn = document.getElementById('btn-ad-candidates');
+    if (adBtn) adBtn.classList.remove('active');
+    var btn = document.getElementById('btn-combined-map');
+    if (btn) btn.classList.add('active');
+
+    // Hide per-sport tab strip + empty state, show only the Combined Map panel
+    document.getElementById('dashboard-tabs').style.display = 'none';
+    document.getElementById('panel-empty').classList.remove('active');
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+    document.getElementById('panel-combined-map').classList.add('active');
+
+    // Update header
+    document.getElementById('header-logo').textContent = '\u{1F5FA} Combined Map';
+    document.getElementById('header-subtitle').textContent = 'Cross-sport · Seller locations by sport';
+    document.getElementById('header-pills').style.display = 'none';
+
+    renderCombinedToggles();
+    buildCombinedMap();
+    return true;
+  }
+
+  function buildCombinedMap() {
+    // Defer so Leaflet measures the now-visible container correctly
+    setTimeout(function () {
+      if (combinedMap) {
+        combinedMap.invalidateSize();
+        addCombinedMarkers();
+        return;
+      }
+
+      combinedMap = L.map('combined-leaflet-map', {
+        center: [45, -96],
+        zoom: 3,
+        minZoom: 3,
+        maxZoom: 13,
+        zoomControl: true
+      });
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(combinedMap);
+
+      combinedMap.on('click', function () { unpinCombinedTooltip(); });
+      combinedMap.invalidateSize();
+      addCombinedMarkers();
+    }, 50);
+  }
+
+  function renderCombinedToggles() {
+    var row = document.getElementById('combined-toggle-row');
+    if (!row) return;
+    row.innerHTML = '';
+
+    if (!allSports.length) {
+      row.innerHTML = '<span class="combined-empty">No sports loaded — import or sync a sport first.</span>';
+      return;
+    }
+
+    allSports.forEach(function (sport, idx) {
+      var color = combinedSportColor(sport, idx);
+      var on = combinedVisibility[sport.id] !== false;
+
+      var label = document.createElement('label');
+      label.className = 'combined-toggle' + (on ? '' : ' off');
+
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = on;
+      cb.addEventListener('change', function () {
+        combinedVisibility[sport.id] = cb.checked;
+        label.classList.toggle('off', !cb.checked);
+        unpinCombinedTooltip();
+        addCombinedMarkers();
+      });
+
+      var swatch = document.createElement('span');
+      swatch.className = 'combined-swatch';
+      swatch.style.background = color;
+
+      var name = document.createElement('span');
+      name.textContent = sportIcon(sport.name) + ' ' + sport.name;
+
+      label.appendChild(cb);
+      label.appendChild(swatch);
+      label.appendChild(name);
+      row.appendChild(label);
+    });
+  }
+
+  function addCombinedMarkers() {
+    if (!combinedMap) return;
+
+    // Remove existing markers
+    combinedMarkers.forEach(function (m) { combinedMap.removeLayer(m); });
+    combinedMarkers = [];
+
+    var container = document.getElementById('combined-map-container');
+    var tooltip = document.getElementById('combined-map-tooltip');
+
+    // Global GMV max across all visible sports → comparable bubble sizes
+    var maxGMV = 1;
+    allSports.forEach(function (sport) {
+      if (combinedVisibility[sport.id] === false) return;
+      (sport.sellers || []).forEach(function (s) {
+        if (s.total_gmv > maxGMV) maxGMV = s.total_gmv;
+      });
+    });
+
+    // Collect one drawable bubble per (sport, zip), then draw largest first
+    var bubbles = [];
+    allSports.forEach(function (sport, idx) {
+      if (combinedVisibility[sport.id] === false) return;
+      var color = combinedSportColor(sport, idx);
+      var zipCoords = sport.zipCoords || {};
+
+      var byZip = {};
+      (sport.sellers || []).forEach(function (s) {
+        var fmt = Geocoder.detectFormat(s.ship_from_zip);
+        if (fmt.type === 'unknown') return;
+        if (!byZip[fmt.code]) byZip[fmt.code] = [];
+        byZip[fmt.code].push(s);
+      });
+
+      Object.keys(byZip).forEach(function (zip) {
+        var coords = zipCoords[zip];
+        if (!coords) return;
+        var group = byZip[zip];
+        var topSeller = group.slice().sort(function (a, b) { return a.gmv_rank - b.gmv_rank; })[0];
+        bubbles.push({ sport: sport, color: color, zip: zip, group: group, coords: coords, topGMV: topSeller.total_gmv || 0 });
+      });
+    });
+
+    bubbles.sort(function (a, b) { return b.topGMV - a.topGMV; });
+
+    bubbles.forEach(function (b) {
+      var radius = Math.max(8, Math.min(28, Math.sqrt(b.topGMV / maxGMV) * 52));
+
+      var circle = L.circleMarker([b.coords.lat, b.coords.lng], {
+        radius: radius,
+        color: b.color,
+        weight: 1.5,
+        opacity: 0.9,
+        fillColor: b.color,
+        fillOpacity: 0.18
+      }).addTo(combinedMap);
+
+      combinedMarkers.push(circle);
+
+      circle.on('mouseover', function (e) {
+        if (combinedTooltipPinned) return;
+        var rect = container.getBoundingClientRect();
+        showCombinedTooltip(b.sport, b.zip, b.group, e.originalEvent.clientX - rect.left, e.originalEvent.clientY - rect.top);
+        this.setStyle({ fillOpacity: 0.35, weight: 2 });
+      });
+
+      circle.on('mouseout', function () {
+        if (!combinedTooltipPinned) tooltip.classList.remove('visible');
+        this.setStyle({ fillOpacity: 0.18, weight: 1.5 });
+      });
+
+      circle.on('click', function (e) {
+        L.DomEvent.stopPropagation(e);
+        combinedTooltipPinned = false;
+        var rect = container.getBoundingClientRect();
+        showCombinedTooltip(b.sport, b.zip, b.group, e.originalEvent.clientX - rect.left, e.originalEvent.clientY - rect.top);
+        combinedTooltipPinned = true;
+        tooltip.classList.add('pinned');
+        this.setStyle({ fillOpacity: 0.4, weight: 2.5, color: b.color });
+      });
+    });
+  }
+
+  function unpinCombinedTooltip() {
+    combinedTooltipPinned = false;
+    var tt = document.getElementById('combined-map-tooltip');
+    if (tt) tt.classList.remove('visible', 'pinned');
+  }
+
+  function showCombinedTooltip(sport, zip, group, containerX, containerY) {
+    var tooltip = document.getElementById('combined-map-tooltip');
+    var container = document.getElementById('combined-map-container');
+    var topSeller = group.slice().sort(function (a, b) { return a.gmv_rank - b.gmv_rank; })[0];
+    var lastWeek = topSeller['week_' + sport.numWeeks] || 0;
+
+    var multiInfo = '';
+    if (group.length > 1) {
+      multiInfo = '<div class="tt-row"><span class="tt-label">Sellers here</span><span class="tt-val">' + group.length + '</span></div>';
+      group.slice(0, 6).forEach(function (s) {
+        multiInfo += '<div class="tt-row"><span class="tt-label">#' + s.gmv_rank + '</span>' +
+          '<span class="tt-val"><a class="tt-link" href="' + adminUrl(s.seller_id) + '" target="_blank">' + s.seller_id + '</a></span></div>';
+      });
+    }
+
+    document.getElementById('combined-tt-title').textContent =
+      sportIcon(sport.name) + ' ' + sport.name + ' · ' + zip + ' · ' + (topSeller.ship_from_state || '');
+    document.getElementById('combined-tt-body').innerHTML =
+      '<div class="tt-row"><span class="tt-label">Seller ID</span><span class="tt-val"><a class="tt-link" href="' + adminUrl(topSeller.seller_id) + '" target="_blank">' + topSeller.seller_id + '</a></span></div>' +
+      '<div class="tt-row"><span class="tt-label">GMV Rank</span><span class="tt-val">#' + topSeller.gmv_rank + '</span></div>' +
+      '<div class="tt-row"><span class="tt-label">Total GMV</span><span class="tt-val">$' + (topSeller.total_gmv || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</span></div>' +
+      '<div class="tt-row"><span class="tt-label">Last Wk GMV</span><span class="tt-val">$' + lastWeek.toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</span></div>' +
+      multiInfo;
+
+    var ttW = 230, ttH = 180;
+    var x = Math.min(containerX + 14, container.clientWidth - ttW - 10);
+    var y = Math.min(containerY + 14, container.clientHeight - ttH - 10);
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = y + 'px';
+    tooltip.classList.add('visible');
   }
 
   // ══════════════════════════════════════════════
@@ -1505,6 +1799,10 @@ var Dashboard = (function () {
     var adBtn = document.getElementById('btn-ad-candidates');
     if (adBtn) adBtn.addEventListener('click', function () { showAdCandidates(true); });
 
+    // Wire cross-sport Combined Map tab
+    var cmBtn = document.getElementById('btn-combined-map');
+    if (cmBtn) cmBtn.addEventListener('click', function () { showCombinedMap(true); });
+
     // Wire insight sub-tabs
     document.querySelectorAll('#insights-tabs .ins-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
@@ -1548,7 +1846,9 @@ var Dashboard = (function () {
     switchInsight: switchInsight,
     toggleTradeIn: toggleTradeIn,
     toggleBuyersSort: toggleBuyersSort,
-    switchSport: switchSport
+    switchSport: switchSport,
+    showCombinedMap: showCombinedMap,
+    unpinCombinedTooltip: unpinCombinedTooltip
   };
 })();
 
